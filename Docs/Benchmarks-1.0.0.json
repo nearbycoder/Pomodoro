@@ -1,0 +1,257 @@
+{
+  "release": "v1.0.0",
+  "chip": "Apple M5 Max",
+  "memory_gib": 128,
+  "os": "macOS 27.3",
+  "xcode": "27.2",
+  "compile_link_ms": {
+    "omac core": [
+      9.149375,
+      8.684417,
+      9.351625,
+      9.010125,
+      8.642083,
+      8.96375,
+      8.988458,
+      9.294208,
+      9.445833,
+      9.19125,
+      8.796083,
+      9.4545,
+      9.170541,
+      8.797958,
+      8.924542
+    ],
+    "GUI check": [
+      9.880958,
+      9.828459,
+      9.976041,
+      9.947417,
+      9.715791,
+      9.861375,
+      9.786667,
+      10.175542,
+      10.039041,
+      10.285958,
+      9.763333,
+      10.353167,
+      10.279917,
+      9.879083,
+      9.923
+    ],
+    "GUI compile": [
+      10.03575,
+      10.128458,
+      10.335375,
+      10.128792,
+      10.567834,
+      10.54975,
+      10.110708,
+      10.179958,
+      10.427208,
+      9.940292,
+      10.24625,
+      10.431667,
+      9.975333,
+      9.939084,
+      9.780875
+    ],
+    "Mac link": [
+      86.444167,
+      83.778958,
+      86.550958,
+      83.286375,
+      81.497292,
+      84.656667,
+      84.046167,
+      86.477875,
+      85.310708,
+      82.498083,
+      84.249417,
+      84.96725,
+      83.139542,
+      81.141375,
+      81.849208
+    ],
+    "compile and link": [
+      96.479917,
+      93.907416,
+      96.886333,
+      93.415167,
+      92.065126,
+      95.206417,
+      94.156875,
+      96.657833,
+      95.737916,
+      92.438375,
+      94.495667,
+      95.398917,
+      93.114875,
+      91.080459,
+      91.630083
+    ]
+  },
+  "clean_checkout_seconds": {
+    "first setup (including Oil & Sparkle downloads)": 6.3092,
+    "first build (including artwork, generated sounds and ad hoc signature)": 5.137,
+    "first build (including artwork, generated sounds and ad hoc signature) (sign and verify)": 0.2499,
+    "repeat build (cached thumbnails and sound)": 2.0726,
+    "repeat build (cached thumbnails and sound) (sign and verify)": 0.2474,
+    "test suite": 4.1796
+  },
+  "release_steps_seconds": {
+    "signed_app": 4.48,
+    "app_notarization": 43.73,
+    "signed_dmg": 21.52,
+    "dmg_notarization": 46.99,
+    "feed": 6.36
+  },
+  "runtime": [
+    {
+      "name": "Idle window",
+      "seconds": 30.0,
+      "cpu_pct": 0.019,
+      "cpu_ms": 5.56,
+      "footprint_mib": 43.42,
+      "rss_mib": 120.75,
+      "max_mib": 43.75,
+      "since_launch_peak_mib": 55.64,
+      "read_bytes": 0,
+      "write_bytes": 0,
+      "interrupt_wakeups_s": 0.47
+    },
+    {
+      "name": "Countdown",
+      "seconds": 30.004,
+      "cpu_pct": 0.858,
+      "cpu_ms": 257.33,
+      "footprint_mib": 53.77,
+      "rss_mib": 111.8,
+      "max_mib": 56.8,
+      "since_launch_peak_mib": 258.36,
+      "read_bytes": 0,
+      "write_bytes": 0,
+      "interrupt_wakeups_s": 7.7
+    },
+    {
+      "name": "Paused",
+      "seconds": 30.001,
+      "cpu_pct": 0.011,
+      "cpu_ms": 3.4,
+      "footprint_mib": 51.86,
+      "rss_mib": 109.61,
+      "max_mib": 61.19,
+      "since_launch_peak_mib": 260.49,
+      "read_bytes": 0,
+      "write_bytes": 0,
+      "interrupt_wakeups_s": 0.7
+    },
+    {
+      "name": "Floating mini",
+      "seconds": 30.005,
+      "cpu_pct": 0.904,
+      "cpu_ms": 271.22,
+      "footprint_mib": 64.74,
+      "rss_mib": 111.11,
+      "max_mib": 68.34,
+      "since_launch_peak_mib": 261.45,
+      "read_bytes": 0,
+      "write_bytes": 0,
+      "interrupt_wakeups_s": 6.77
+    },
+    {
+      "name": "Menu bar only",
+      "seconds": 30.002,
+      "cpu_pct": 0.785,
+      "cpu_ms": 235.41,
+      "footprint_mib": 53.67,
+      "rss_mib": 111.81,
+      "max_mib": 57.24,
+      "since_launch_peak_mib": 272.88,
+      "read_bytes": 0,
+      "write_bytes": 0,
+      "interrupt_wakeups_s": 6.93
+    },
+    {
+      "name": "Popover open",
+      "seconds": 30.002,
+      "cpu_pct": 0.841,
+      "cpu_ms": 252.32,
+      "footprint_mib": 66.67,
+      "rss_mib": 121.95,
+      "max_mib": 69.69,
+      "since_launch_peak_mib": 282.33,
+      "read_bytes": 0,
+      "write_bytes": 0,
+      "interrupt_wakeups_s": 10.47
+    }
+  ],
+  "scene_stress": [
+    {
+      "transitions": 0,
+      "footprint_mib": 37.27,
+      "rss_mib": 115.67,
+      "since_launch_peak_mib": 52.0
+    },
+    {
+      "transitions": 18,
+      "footprint_mib": 55.38,
+      "rss_mib": 129.62,
+      "since_launch_peak_mib": 276.19
+    },
+    {
+      "transitions": 36,
+      "footprint_mib": 55.19,
+      "rss_mib": 124.97,
+      "since_launch_peak_mib": 276.38
+    },
+    {
+      "transitions": 54,
+      "footprint_mib": 55.36,
+      "rss_mib": 127.52,
+      "since_launch_peak_mib": 276.38
+    },
+    {
+      "transitions": 72,
+      "footprint_mib": 55.49,
+      "rss_mib": 127.84,
+      "since_launch_peak_mib": 276.41
+    },
+    {
+      "transitions": 90,
+      "footprint_mib": 55.53,
+      "rss_mib": 128.05,
+      "since_launch_peak_mib": 276.41
+    },
+    {
+      "transitions": 108,
+      "footprint_mib": 55.53,
+      "rss_mib": 128.06,
+      "since_launch_peak_mib": 276.41
+    },
+    {
+      "transitions": 126,
+      "footprint_mib": 55.53,
+      "rss_mib": 128.08,
+      "since_launch_peak_mib": 276.41
+    },
+    {
+      "transitions": 144,
+      "footprint_mib": 55.61,
+      "rss_mib": 128.17,
+      "since_launch_peak_mib": 276.45
+    },
+    {
+      "transitions": 162,
+      "footprint_mib": 55.66,
+      "rss_mib": 128.23,
+      "since_launch_peak_mib": 276.5
+    },
+    {
+      "transitions": 180,
+      "footprint_mib": 55.7,
+      "rss_mib": 128.28,
+      "since_launch_peak_mib": 276.55
+    }
+  ]
+}

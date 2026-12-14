@@ -2,7 +2,7 @@
 
 [![Pomodora on macOS with the Sunset Lookout scene](Site/assets/social.jpg)](https://nearbycoder.github.io/Pomodoro/)
 
-**[Download for Mac](https://github.com/nearbycoder/Pomodoro/releases/latest/download/Pomodora.dmg)** · [Explore all 18 scenes](https://nearbycoder.github.io/Pomodoro/) · [Releases and checksums](https://github.com/nearbycoder/Pomodoro/releases)
+**[Download for Mac](https://github.com/nearbycoder/Pomodoro/releases/latest/download/Pomodora.dmg)** · [Explore all 18 scenes](https://nearbycoder.github.io/Pomodoro/) · [Verify the download](Docs/Verify.md) · [Releases](https://github.com/nearbycoder/Pomodoro/releases)
 
 A native Pomodoro timer for Apple silicon Macs running macOS 13 or later. Open the signed and notarized disk image, drag Pomodora into Applications, then launch it from there.
 
@@ -42,10 +42,15 @@ Scripts/build.sh
 open dist/Pomodora.app
 ```
 
-`Scripts/installer.sh` makes a local drag-and-drop image. For a public release, the maintainer runs `Scripts/package.sh` on the signing Mac, commits the versioned sources, then runs `Scripts/publish.sh`. This stages the signed artifacts and pushes a tag. GitHub verifies the installer and update feed before publishing.
+`Scripts/installer.sh` makes a local drag-and-drop image. For a public release, the maintainer commits the versioned sources and runs `Scripts/package.sh` followed by `Scripts/publish.sh` on the signing Mac. GitHub verifies the signed installer and update feed before publishing. See [the release guide](Docs/Releasing.md) for the prerequisites and upgrade test.
+
+## Performance
+
+On an Apple M5 Max, version 1.0.0 compiled and linked in 94 ms. A complete repeat build took 2.07 seconds. During a 30-second countdown the app used a median 53.8 MiB of physical memory and averaged 0.86% of one core. The process briefly peaked at 282.3 MiB across the full exercise. [See the measurements, limitations and reproduction commands](Docs/Performance.md).
 
 ## Project guide
 
+- [Build a native Mac app with Oil and Crude, including a reusable agent brief](Docs/MacApp.md)
 - [Oil timer and Crude interface](Sources/Oil) · [Native AppKit adapter](Sources/Mac) · [Mac target](Tools/MacTarget)
 - [Benchmarks](Scripts/benchmark.py) · [Runtime measurements](Scripts/profile.py) · [End-to-end upgrade test](Tests/test_update.py)
 - [Artwork and generation prompts](Docs/Artwork.md) · [Release workflow](.github/workflows/release.yml)
