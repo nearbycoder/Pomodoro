@@ -37,10 +37,7 @@ def verify_signature(path, signature, length):
     """, path, PUBLIC_KEY, signature, str(length)], check=True)
 
 
-def verify_feed(folder):
-    dmg = folder / "Pomodora.dmg"
-    feed = folder / "appcast.xml"
-    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", VERSION), "Use a three-part version")
+def signed_item(feed):
     content = feed.read_bytes()
     signed, sep, tail = content.rpartition(b"<!-- sparkle-signatures:\n")
     require(sep and tail.strip().endswith(b"-->"), "Missing feed signature")
@@ -50,7 +47,26 @@ def verify_feed(folder):
     channel = ET.fromstring(signed).find("channel")
     require(channel.findtext(NS+"bundleIdentifier") == PLIST["CFBundleIdentifier"], "Unexpected bundle ID")
     require(len(channel.findall("item")) == 1, "Expected one stable release")
-    item = channel.find("item")
+    return channel.find("item")
+
+
+def check_advance(item, version, build):
+    """Sparkle uses the internal build number even when the public tag changes."""
+    def parts(value):
+        require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value), "Use a three-part version")
+        return tuple(map(int, value.split(".")))
+
+    previous_version = item.findtext(NS + "shortVersionString")
+    previous_build = item.findtext(NS + "version")
+    require(parts(version) > parts(previous_version),
+            "Increase CFBundleShortVersionString beyond " + previous_version)
+    require(int(build) > int(previous_build), "Increase CFBundleVersion beyond " + previous_build)
+
+
+def verify_feed(folder):
+    dmg = folder / "Pomodora.dmg"
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", VERSION), "Use a three-part version")
+    item = signed_item(folder / "appcast.xml")
     for tag, expected in [
         ("version", PLIST["CFBundleVersion"]), ("shortVersionString", VERSION),
         ("minimumSystemVersion", PLIST["LSMinimumSystemVersion"]), ("hardwareRequirements", "arm64")
@@ -97,7 +113,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", nargs="?", default="dist", type=Path)
     parser.add_argument("--feed-only", action="store_true")
+    parser.add_argument("--previous", type=Path, help="Require an upgrade from this signed appcast")
     args = parser.parse_args()
+    if args.previous is not None:
+        check_advance(signed_item(args.previous), VERSION, PLIST["CFBundleVersion"])
     verify_feed(args.folder)
     if not args.feed_only:
         sums = "".join(hashlib.sha256((args.folder / name).read_bytes()).hexdigest()
@@ -107,4 +126,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ValueError as error:
+        raise SystemExit(f"Release verification failed. {error}") from None

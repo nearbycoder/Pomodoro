@@ -42,7 +42,9 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset" -H 'Accept: application/octet-stream' > "dist/$name"
           done
       - name: Check both signatures, notarization, the update URL and the mounted app
-        run: python3 -B Tests/verify_release.py dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: Scripts/verify-update.sh
       - name: Publish the verified release and advance the update feed
         env:
           GH_TOKEN: ${{ github.token }}
