@@ -1,0 +1,171 @@
+// Native Cocoa integration suite. Uses a separate, accessory-only executable,
+// an in-memory workspace and the same application sources as the release.
+fn press(control: u64) -> unit needs { native } { give(control,"performClick:",0) }
+fn same_text(a: u64, b: u64) -> bool needs { native } { (one(a,"isEqualToString:",b) & 255) != 0 }
+fn pump(ms: u64) -> unit needs { native } {
+    let date = scalar(mac_class("NSDate"),"dateWithTimeIntervalSinceNow:",mac_float(ms,1000));
+    give(shared("NSRunLoop","mainRunLoop"),"runUntilDate:",date)
+}
+fn check_times() -> unit needs { native } {
+    let value = formatted_time(cell(LEFT));
+    ensure(same_text(get(view(CLOCK),"stringValue"),value),"main out of sync");
+    ensure(same_text(get(pop_field(CLOCK),"stringValue"),value),"popup out of sync");
+    ensure(same_text(get(mini_field(CLOCK),"stringValue"),value),"mini out of sync");
+    if cell(STATUS) != READY {
+        ensure(same_text(get(get(cell(STATUS_ITEM),"button"),"title"),prepend(" ",value)),"status out of sync")
+    }
+}
+fn test_timer() -> unit needs { native } {
+    ensure(cell(TICK) == 0,"running when idle");
+    press(view(TOGGLE));
+    ensure(cell(STATUS) == RUNNING && cell(TICK) > 0,"start did not schedule");
+    pump(1110);
+    ensure(cell(LEFT) < 1500000 && cell(LEFT) >= 1495000,"scheduled tick");
+    check_times();
+    press(pop_field(TOGGLE));
+    ensure(cell(STATUS) == PAUSED && cell(TICK) == 0,"pause");
+    let paused = cell(LEFT);
+    pump(50);
+    ensure(cell(LEFT) == paused,"paused deadline advanced");
+    check_times();
+    press(mini_field(TOGGLE));
+    ensure(cell(STATUS) == RUNNING,"resume");
+    press(mini_field(SKIP));
+    ensure(cell(MODE) == SHORT && cell(STATUS) == READY && cell(COMPLETED) == 0,"mini skip");
+    press(pop_field(LONG));
+    ensure(cell(MODE) == LONG && cell(LEFT) == 900000,"long");
+    press(view(FOCUS));
+    check_times();
+    ensure(get(cell(SESSIONS),"count") == 0,"skip counted")
+}
+fn test_gallery() -> unit needs { native } {
+    press(view(TOGGLE));
+    let deadline = cell(DEADLINE);
+    press(pop_field(17));
+    ensure(get(cell(GALLERY),"superview") == cell(POP_VIEW),"missing compact gallery");
+    press(tile(NEXT_PAGE));
+    press(tile(9));
+    ensure(scene_id() == 18 && get(cell(GALLERY),"superview") == 0,"page two did not select");
+    ensure(cell(STATUS) == RUNNING && cell(DEADLINE) == deadline,"scene changed clock");
+    check_times();
+    let before = workspace_state();
+    restore_state(0);
+    restore_state(before);
+    ensure(scene_id() == 18 && cell(DEADLINE) == deadline,"scene and timer restoration");
+    press(pop_field(RESET));
+    press(pop_field(17));
+    press(tile(MIX));
+    let first = scene_id();
+    ensure(cell(SCENE_SETTING) == SHUFFLE && first != 18,"shuffle selection");
+    for cycle in range(4) {
+        let chosen = fold i in range(SCENES) with seen = 0 {
+            let current = scene_id();
+            let bit = scene_mask(minus(current,1));
+            ensure((seen & bit) == 0 && current >= 1 && current <= SCENES,"duplicate scene");
+            if i == 7 { restore_state(workspace_state()) };
+            act(pop_field(SKIP));
+            ensure(scene_id() != current,"shuffle repeated");
+            seen | bit
+        };
+        ensure(chosen == 262143,"incomplete shuffle bag")
+    };
+    press(pop_field(17));
+    press(tile(BY_TIMER));
+    ensure(scene_id() == cell(MODE),"by timer");
+    press(view(FOCUS))
+}
+fn test_controls() -> unit needs { native } {
+    build_settings();
+    refresh_settings();
+    give(setting(LENGTH),"setStringValue:",ns("1200"));
+    act(setting(LENGTH));
+    ensure(cell(MINUTES) == 120 && cell(LEFT) == 7200000 && get(stepper(LENGTH),"integerValue") == 120,"input cap");
+    give(stepper(LENGTH),"setIntegerValue:",1);
+    act(stepper(LENGTH));
+    ensure(cell(MINUTES) == 1 && cell(LEFT) == 60000,"stepper");
+    for i in range(4) {
+        let id = plus(SWITCH,i);
+        let before = cell(plus(AUTO_BREAK,i));
+        act(setting(id));
+        ensure(get(setting(id),"state") != before,"switch missed");
+        act(setting(id));
+        ensure(get(setting(id),"state") == before,"switch restore")
+    };
+    for i in range(3) {
+        set_cell(AMBIENCE,plus(i,1));
+        act(view(TOGGLE));
+        ensure(cell(PLAYER) != 0 && cell(PLAYING) == plus(i,1),"audio file failed to load");
+        act(view(RESET));
+        ensure(cell(PLAYER) == 0,"audio did not stop")
+    };
+    set_cell(AMBIENCE,0)
+}
+fn test_completion() -> unit needs { native } {
+    set_task(ns("Draft chapter 🌿"));
+    act(view(TOGGLE));
+    set_cell(DEADLINE,plus(clock_ms(),120));
+    schedule_tick();
+    pump(350);
+    ensure(cell(MODE) == SHORT && cell(STATUS) == READY && cell(COMPLETED) == 1,"end of focus");
+    ensure(get(cell(SESSIONS),"count") == 1 && day_minutes(0) == 1,"log");
+    let most_recent = at(cell(SESSIONS),0);
+    ensure(same_text(lookup(most_recent,"task"),cell(TASK)),"task log");
+    let saved = workspace_state();
+    restore_state(saved);
+    let already_done = settle(clock_ms(),false);
+    ensure(!already_done && get(cell(SESSIONS),"count") == 1,"duplicate log");
+    ready(FOCUS);
+    start(clock_ms());
+    set_cell(DEADLINE,minus(clock_ms(),86400000));
+    restore_state(workspace_state());
+    let late = settle(clock_ms(),false);
+    ensure(late && cell(STATUS) == READY && get(cell(SESSIONS),"count") == 2,"expired saved deadline");
+    ensure(day_minutes(1) == 1,"yesterday");
+    refresh_workspace();
+    check_times()
+}
+fn test_appkit() -> unit needs { native } {
+    let window = cell(WINDOW);
+    let root = get(cell(CANVAS),"superview");
+    give(window,"orderBack:",0);
+    for i in range(3) {
+        let lamp = one(window,"standardWindowButton:",i);
+        ensure(lamp != 0 && yes(lamp,"isEnabled") && !yes(lamp,"isHidden"),"window control unavailable");
+        tell(lamp,"frame");
+        let pos = mac_int(cell(32),1);
+        let size = mac_int(cell(34),1);
+        ensure(plus(pos,size) < 150 && size >= 10,"window controls overlap")
+    };
+    for i in range(2) {
+        let control = view(plus(9,i));
+        let p = mac_message(root,mac_sel("convertPoint:fromView:"),control,0,0,0,0,0,fp(16),fp(16),0,0,0,0,0,0);
+        ensure(fpair(root,"hitTest:",cell(32),cell(33)) == control,"toolbar click blocked")
+    };
+    point(window,"setContentSize:",750,750);
+    tell(cell(CANVAS),"bounds");
+    ensure(mac_int(cell(34),1) == 600,"scaled canvas changed logical bounds");
+    point(window,"setContentSize:",600,600);
+    give(window,"performClose:",0);
+    ensure(!yes(window,"isVisible") && cell(STATUS_ITEM) != 0,"close should leave status item available");
+    toggle_mini();
+    ensure(yes(cell(MINI_WINDOW),"isVisible"),"mini window hidden");
+    give(cell(MINI_WINDOW),"orderOut:",0)
+}
+fn main() -> unit needs { native, stdout } {
+    let pool = make("NSAutoreleasePool");
+    begin_app(true);
+    tell(cell(APP),"finishLaunching");
+    setup_status_menu();
+    refresh_menus();
+    test_timer();
+    print("OK main, popover, mini and status countdowns");
+    test_gallery();
+    print("OK scene picker, persistence, four shuffle cycles and live timer");
+    test_controls();
+    print("OK settings ranges, switches and all sound loops");
+    test_completion();
+    print("OK completion, history, task and late wake");
+    test_appkit();
+    print("OK native traffic lights, header controls, scaling and mini window");
+    tell(pool,"drain")
+}

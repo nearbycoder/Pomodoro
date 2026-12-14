@@ -1,0 +1,118 @@
+// AppKit drawing primitives. Source geometry is in Crude's 600 pt logical
+// canvas. AppKit resolves the backing scale and rasterizes type and paths.
+fn rgba(red: u64, green: u64, blue: u64, alpha: u64) -> u64 needs { native } {
+    mac_message(mac_class("NSColor"),mac_sel("colorWithSRGBRed:green:blue:alpha:"),
+        0,0,0,0,0,0, mac_float(red,255),mac_float(green,255),mac_float(blue,255),mac_float(alpha,100),0,0,0,0)
+}
+fn tint(c: u64, a: u64) -> u64 needs { native } { scalar(c,"colorWithAlphaComponent:",mac_float(a,100)) }
+fn white() -> u64 needs { native } { shared("NSColor","whiteColor") }
+fn ink() -> u64 needs { native } {
+    if is_night() { rgba(252,246,225,100) } else {
+        if is_sea() { rgba(11,55,55,100) } else { rgba(65,34,28,100) }
+    }
+}
+fn accent() -> u64 needs { native } {
+    if is_night() {
+        if scene_id() == 6 || scene_id() == 18 { rgba(158,247,213,100) } else {
+            if scene_id() == 8 || scene_id() == 9 { rgba(255,209,160,100) } else { rgba(226,219,255,100) }
+        }
+    } else {
+        if is_sea() { rgba(15,106,96,100) } else {
+            if scene_id() == 16 { rgba(113,65,152,100) } else {
+                if scene_id() == 4 { rgba(172,46,72,100) } else { rgba(208,63,37,100) }
+            }
+        }
+    }
+}
+fn shade() -> u64 needs { native } { rgba(62,26,22,100) }
+fn shadow_begin(color: u64, offset: u64, blur: u64) -> unit needs { native } {
+    tell(mac_class("NSGraphicsContext"),"saveGraphicsState");
+    let shadow = later(make("NSShadow"));
+    give(shadow,"setShadowColor:",color);
+    point(shadow,"setShadowOffset:",0,negative(offset));
+    let radius = scalar(shadow,"setShadowBlurRadius:",fp(blur));
+    tell(shadow,"set")
+}
+fn shadow_end() -> unit needs { native } { tell(mac_class("NSGraphicsContext"),"restoreGraphicsState") }
+
+fn rounded_path(x: u64, y: u64, w: u64, h: u64, radius: u64) -> u64 needs { native } {
+    mac_message(mac_class("NSBezierPath"),mac_sel("bezierPathWithRoundedRect:xRadius:yRadius:"),
+        0,0,0,0,0,0,fp(x),fp(y),fp(w),fp(h),fp(radius),fp(radius),0,0)
+}
+fn fill_path(path: u64, color: u64) -> unit needs { native } {
+    tell(color,"setFill"); tell(path,"fill")
+}
+fn stroke_path(path: u64, color: u64, tenths: u64) -> unit needs { native } {
+    tell(color, "setStroke");
+    let stroke = scalar(path, "setLineWidth:",mac_float(tenths,10));
+    tell(path, "stroke")
+}
+fn pill(x: u64, y: u64, w: u64, h: u64, radius: u64, color: u64) -> unit needs { native } {
+    fill_path(rounded_path(x,y,w,h,radius),color)
+}
+fn oval(x: u64, y: u64, w: u64, h: u64, color: u64) -> unit needs { native } {
+    fill_path(rect(mac_class("NSBezierPath"),"bezierPathWithOvalInRect:",x,y,w,h),color)
+}
+fn font(size: u64, weight: u64) -> u64 needs { native } {
+    fpair(mac_class("NSFont"),"systemFontOfSize:weight:",fp(size),mac_float(weight,100))
+}
+fn rounded_font(size: u64, weight: u64, digits: bool) -> u64 needs { native } {
+    let base = if digits {
+        fpair(mac_class("NSFont"),"monospacedDigitSystemFontOfSize:weight:",fp(size),mac_float(weight,100))
+    } else { font(size,weight) };
+    let desc = one(get(base,"fontDescriptor"), "fontDescriptorWithDesign:",ns("NSCTFontUIFontDesignRounded"));
+    if desc == 0 { base } else {
+        let out = mac_message(mac_class("NSFont"),mac_sel("fontWithDescriptor:size:"),desc,0,0,0,0,0, fp(size),0,0,0,0,0,0,0);
+        if out == 0 { base } else { out }
+    }
+}
+fn text_attrs(face: u64, color: u64, kern: u64) -> u64 needs { native } {
+    let attrs = dictionary();
+    insert(attrs,"NSFont",face);
+    insert(attrs,"NSColor",color);
+    if kern != 0 {
+        insert(attrs,"NSKern",scalar(mac_class("NSNumber"),"numberWithDouble:",mac_float(negative(kern),10)))
+    };
+    attrs
+}
+fn text_size(str: u64, attrs: u64) -> u64 needs { native } {
+    give(str,"sizeWithAttributes:",attrs);
+    mac_int(cell(32),1)
+}
+fn draw_text(str: u64, x: u64, cy: u64, w: u64, attrs: u64, align: u64) -> unit needs { native } {
+    let extent = text_size(str,attrs);
+    let high = mac_int(cell(33),1);
+    let gap = minus(w,extent);
+    let left = plus(x,if align == 0 { gap / 2 } else { if align == 1 { 0 } else { gap } });
+    let top = wrap_sub(cy,high / 2);
+    if extent > w {
+        let para = later(make("NSMutableParagraphStyle"));
+        give(para,"setLineBreakMode:",4);
+        insert(attrs,"NSParagraphStyle",para);
+        let drawn = mac_message(str,mac_sel("drawInRect:withAttributes:"),attrs,0,0,0,0,0,
+            fp(left),fp(top),fp(w),fp(plus(high,3)),0,0,0,0);
+    } else {
+        let drawn = mac_message(str,mac_sel("drawAtPoint:withAttributes:"),attrs,0,0,0,0,0,
+            fp(left),fp(top),0,0,0,0,0,0);
+    }
+}
+fn centered(str: u64, x: u64, cy: u64, w: u64, size: u64, weight: u64, color: u64) -> unit needs { native } {
+    draw_text(str,x,cy,w,text_attrs(font(size,weight),color,0),0)
+}
+fn icon_image(name: bytes, size: u64, weight: u64, color: u64) -> u64 needs { native } {
+    let symbol = two(mac_class("NSImage"),"imageWithSystemSymbolName:accessibilityDescription:",ns(name),0);
+    let cls = mac_class("NSImageSymbolConfiguration");
+    let config = fpair(cls,"configurationWithPointSize:weight:",fp(size),mac_float(weight,100));
+    let palette = one(cls,"configurationWithPaletteColors:",one(mac_class("NSArray"),"arrayWithObject:",color));
+    let full = one(config,"configurationByApplyingConfiguration:",palette);
+    one(symbol,"imageWithSymbolConfiguration:",full)
+}
+fn icon(name: bytes, cx: u64, cy: u64, size: u64, weight: u64, color: u64) -> unit needs { native } {
+    let img = icon_image(name,size,weight,color);
+    if img != 0 {
+        tell(img,"size");
+        let w = mac_int(cell(32),1);
+        let h = mac_int(cell(33),1);
+        let drawn = rect(img,"drawInRect:",minus(cx,w / 2),minus(cy,h / 2),w,h);
+    }
+}

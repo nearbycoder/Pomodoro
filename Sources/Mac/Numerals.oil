@@ -1,0 +1,67 @@
+// Draw the system font's own outlines. Repeated large text drawing makes
+// AppKit keep a sizeable GPU glyph cache active for the whole countdown.
+// Each size instead needs 11 small paths, resolved once with TextKit.
+// A separate NSTextField remains the accessible value on every surface.
+const LARGE_DIGITS: u64 = 900;
+const WIDE_DIGITS: u64 = 924;
+const POP_DIGITS: u64 = 948;
+const POP_WIDE_DIGITS: u64 = 972;
+
+fn digit_paths(slot: u64, size: u64, spacing: u64) -> unit needs { native } {
+    let face = rounded_font(size,27,true);
+    let attrs = text_attrs(face,ink(),0);
+    let storage = later(two(alloc("NSTextStorage"),"initWithString:attributes:",ns("0123456789:"),attrs));
+    let manager = later(make("NSLayoutManager"));
+    let container = later(fpair(alloc("NSTextContainer"),"initWithSize:",fp(3000),fp(320)));
+    give(manager,"addTextContainer:",container);
+    give(storage,"addLayoutManager:",manager);
+    give(manager,"ensureLayoutForTextContainer:",container);
+    if get(manager,"numberOfGlyphs") == 11 {
+        for i in range(11) {
+            let glyph = one(manager,"CGGlyphAtIndex:",i) & 65535;
+            let path = make("NSBezierPath");
+            point(path,"moveToPoint:",0,0);
+            give2(path,"appendBezierPathWithCGGlyph:inFont:",glyph,face);
+            set_cell(plus(slot,i),path);
+            give(face,"advancementForCGGlyph:",glyph);
+            let advance = minus(mac_int(cell(32),100),times(spacing,10));
+            set_cell(plus(slot,plus(i,11)),advance)
+        };
+        tell(cell(slot),"bounds");
+        let cap = wrap_add(mac_int(cell(33),100),mac_int(cell(35),100) / 2);
+        set_cell(plus(slot,22),cap)
+    }
+}
+
+fn numeral_index(value: u64, index: u64) -> u64 needs { native } {
+    // The ASCII colon immediately follows the nine.
+    minimum(minus(one(value,"characterAtIndex:",index) & 65535,48),10)
+}
+fn draw_numerals(slot: u64, value: u64, size: u64, spacing: u64, w: u64, cy: u64) -> unit needs { native } {
+    if cell(slot) == 0 { digit_paths(slot,size,spacing) };
+    if cell(slot) == 0 {
+        draw_text(value,0,cy,w,text_attrs(rounded_font(size,27,true),ink(),spacing),0)
+    } else {
+        let n = get(value,"length");
+        let advances = plus(slot,11);
+        let extent = fold i in range(n) with sum = 0 {
+            plus(sum,cell(plus(advances,numeral_index(value,i))))
+        };
+        let x = minus(times(w,100),extent) / 2;
+        let y = plus(times(cy,100),cell(plus(slot,22)));
+        tell(mac_class("NSGraphicsContext"),"saveGraphicsState");
+        let transform = shared("NSAffineTransform","transform");
+        let move = fpair(transform,"translateXBy:yBy:",mac_float(x,100),mac_float(y,100));
+        point(transform,"scaleXBy:yBy:",1,negative(1));
+        tell(transform,"concat");
+        tell(ink(),"setFill");
+        for i in range(n) {
+            let digit = numeral_index(value,i);
+            tell(cell(plus(slot,digit)),"fill");
+            let shift = shared("NSAffineTransform","transform");
+            let advance = fpair(shift,"translateXBy:yBy:",mac_float(cell(plus(advances,digit)),100),0);
+            tell(shift,"concat")
+        };
+        tell(mac_class("NSGraphicsContext"),"restoreGraphicsState")
+    }
+}

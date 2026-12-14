@@ -1,0 +1,156 @@
+fn create_window(cls: bytes, title: bytes, w: u64, h: u64, style: u64) -> u64 needs { native } {
+    let win = mac_message(alloc(cls),mac_sel("initWithContentRect:styleMask:backing:defer:"),
+        style,2,0,0,0,0, 0,0,fp(w),fp(h),0,0,0,0);
+    give(win,"setTitle:",ns(title));
+    give(win,"setReleasedWhenClosed:",0);
+    give(win,"setRestorable:",0);
+    give(win,"setDelegate:",cell(DELEGATE));
+    tell(win,"center");
+    win
+}
+
+fn canvas_class(parent: bytes, name: bytes, track: bool) -> unit needs { native } {
+    let cls = subclass(parent,name);
+    bind_method(cls,"isFlipped","B@:");
+    // Dark popovers otherwise make custom NSTextField drawing vibrant,
+    // which can invert dark clock digits on illustrated light skies.
+    bind_method(cls,"allowsVibrancy","B@:");
+    bind_method(cls,"drawRect:","v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
+    if track {
+        bind_method(cls,"mouseEntered:","v@:@");
+        bind_method(cls,"mouseExited:","v@:@")
+    };
+    mac_register(cls)
+}
+
+fn setup_classes() -> unit needs { native } {
+    let delegate = subclass("NSObject","PomodoraDelegate");
+    bind_method(delegate,"onAction:","v@:@");
+    bind_method(delegate,"showPopup:","v@:@");
+    bind_method(delegate,"onTick:","v@:@");
+    bind_method(delegate,"applicationShouldHandleReopen:hasVisibleWindows:","B@:@B");
+    bind_method(delegate,"windowDidResize:","v@:@");
+    bind_method(delegate,"windowDidBecomeKey:","v@:@");
+    bind_method(delegate,"controlTextDidEndEditing:","v@:@");
+    bind_method(delegate,"applicationWillTerminate:","v@:@");
+    bind_method(delegate,"wake:","v@:@");
+    bind_method(delegate,"hideBanner:","v@:@");
+    let pane_class = subclass("NSView","PomodoraPane");
+    bind_method(pane_class,"isFlipped","B@:");
+    mac_register(pane_class);
+    mac_register(delegate);
+    set_cell(DELEGATE,get(delegate,"new"));
+    canvas_class("NSView","PomodoraCanvas",false);
+    canvas_class("NSButton","PomodoraButton",true);
+    canvas_class("NSTextField","PomodoraLabel",false)
+}
+
+fn track_pointer(control: u64) -> unit needs { native } {
+    // Mouse entered/exited, active in the key window, visible rect.
+    let area = mac_message(alloc("NSTrackingArea"),mac_sel("initWithRect:options:owner:userInfo:"),
+        545,control,0,0,0,0, 0,0,0,0,0,0,0,0);
+    give(control,"addTrackingArea:",area);
+    release(area)
+}
+
+fn simple_button(id: u64, title: u64) -> u64 needs { native } {
+    let button = later(make("PomodoraButton"));
+    give(button,"setTitle:",ns(""));
+    give(button,"setBordered:",0);
+    give(button,"setButtonType:",7);
+    give(button,"setAccessibilityLabel:",title);
+    give(button,"setToolTip:",title);
+    app_action(button,id);
+    track_pointer(button);
+    button
+}
+
+fn canvas_label(id: u64, title: u64) -> u64 needs { native } {
+    let label = later(make("PomodoraLabel"));
+    give(label,"setEditable:",0);
+    give(label,"setSelectable:",0);
+    give(label,"setDrawsBackground:",0);
+    give(label,"setBordered:",0);
+    give(label,"setAccessibilityLabel:",title);
+    give(label,"setTag:",id);
+    label
+}
+
+fn mount_view(id: u64) -> unit needs { native } {
+    let title = control_name(id);
+    let v = if is_label(id) { canvas_label(id,title) } else { simple_button(id,title) };
+    let bounds = plus(semantics_require(UI,id),8);
+    add_view(cell(CANVAS),v,cell(bounds),cell(plus(bounds,1)),cell(plus(bounds,2)),cell(plus(bounds,3)));
+    set_cell(plus(VIEW,id),v)
+}
+
+fn setup_window() -> unit needs { native } {
+    let win = create_window("NSWindow","Pomodora",600,600,32783);
+    set_cell(WINDOW,win);
+    give(win,"setTitleVisibility:",1);
+    give(win,"setTitlebarAppearsTransparent:",1);
+    let toolbar = later(one(alloc("NSToolbar"),"initWithIdentifier:",ns("Pomodora.Toolbar")));
+    give(toolbar,"setDisplayMode:",2);
+    give(toolbar,"setAllowsUserCustomization:",0);
+    give(win,"setToolbarStyle:",3);
+    give(win,"setToolbar:",toolbar);
+    give(win,"setTitlebarSeparatorStyle:",1);
+    give(win,"setMovableByWindowBackground:",1);
+    give(win,"setCollectionBehavior:",512);
+    point(win,"setAspectRatio:",1,1);
+    point(win,"setMinSize:",480,480);
+    point(win,"setMaxSize:",1024,1024);
+    let canvas = rect(alloc("PomodoraCanvas"),"initWithFrame:",0,0,600,600);
+    set_cell(CANVAS,canvas);
+    give(win,"setContentView:",canvas);
+    give(canvas,"setWantsLayer:",1);
+    for i in range(15) { mount_view(plus(i,1)) };
+    give(win,"setInitialFirstResponder:",view(TOGGLE))
+}
+
+fn relayout(win: u64) -> unit needs { native } {
+    if win == cell(WINDOW) && win != 0 && cell(CANVAS) != 0 {
+        point(cell(CANVAS),"setBoundsSize:",600,600)
+    }
+}
+
+fn update_accessibility() -> unit needs { native } {
+    give(view(CLOCK),"setStringValue:",formatted_time(cell(LEFT)));
+    give(view(ROUND),"setStringValue:",round_title());
+    give(view(14),"setStringValue:",ns("Pomodora"));
+    give(view(11),"setAccessibilityLabel:",if get(cell(TASK),"length") == 0 {
+        control_name(11)
+    } else { prepend("Edit focus task · ",cell(TASK)) });
+    let scene = prepend("Choose scene · ",ns(scene_title(scene_id())));
+    give(view(15),"setToolTip:",scene);
+    give(view(15),"setAccessibilityLabel:",scene);
+    give(view(TOGGLE),"setAccessibilityLabel:",ns(toggle_name()));
+    give(view(TOGGLE),"setToolTip:",append(ns(toggle_name())," (Space)"));
+    give(view(RESET),"setToolTip:",ns("Reset timer (⌘R)"));
+    give(view(SKIP),"setToolTip:",ns("Skip interval (⌘→)"));
+    for i in range(3) {
+        let id = plus(1,i);
+        give(view(id),"setAccessibilityValue:",integer(semantics_value(UI,id)))
+    }
+}
+
+fn redraw() -> unit needs { native } {
+    update_accessibility();
+    invalidate(cell(CANVAS));
+    for i in range(15) { invalidate(view(plus(i,1))) }
+}
+
+fn raise_main() -> unit needs { native } {
+    close_popup();
+    give(cell(MINI_WINDOW),"orderOut:",0);
+    if yes(cell(WINDOW),"isMiniaturized") { give(cell(WINDOW),"deminiaturize:",0) };
+    give(cell(WINDOW),"makeKeyAndOrderFront:",0);
+    give(cell(APP),"activateIgnoringOtherApps:",1)
+}
+
+fn prepare_window() -> unit needs { native } {
+    setup_classes();
+    give(cell(APP),"setDelegate:",cell(DELEGATE));
+    setup_window();
+    redraw()
+}

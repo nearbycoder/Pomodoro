@@ -1,0 +1,168 @@
+// Main and status menus share Crude IDs with the native mouse controls.
+const SHOW: u64 = 101;
+const MENU_ACTION: u64 = 330;
+const STATUS_ACTION: u64 = 331;
+const STATUS_INFO: u64 = 332;
+const STATUS_TASK: u64 = 333;
+const STATUS_MODES: u64 = 340;
+const MENU_MODES: u64 = 344;
+const CMD: u64 = 1048576;
+const SHIFT_CMD: u64 = 1179648;
+
+fn menu(title: bytes) -> u64 needs { native } { later(one(alloc("NSMenu"),"initWithTitle:",ns(title))) }
+fn separator(parent: u64) -> unit needs { native } { give(parent,"addItem:",shared("NSMenuItem","separatorItem")) }
+
+fn menu_entry(parent: u64, title: u64, selector: u64, key: bytes) -> u64 needs { native } {
+    let item = later(three(alloc("NSMenuItem"),"initWithTitle:action:keyEquivalent:",title,selector,ns(key)));
+    give(parent,"addItem:",item);
+    item
+}
+
+fn native_entry(parent: u64, title: bytes, selector: bytes, key: bytes) -> unit needs { native } {
+    let item = menu_entry(parent,ns(title),mac_sel(selector),key);
+}
+
+fn action_entry(parent: u64, title: u64, id: u64, key: bytes) -> u64 needs { native } {
+    let item = menu_entry(parent,title,mac_sel("onAction:"),key);
+    app_action(item,id);
+    item
+}
+
+fn add_command(parent: u64, title: bytes, id: u64, key: bytes) -> unit needs { native } {
+    let item = action_entry(parent,ns(title),id,key);
+}
+
+fn submenu(parent: u64, title: bytes) -> u64 needs { native } {
+    let root = menu_entry(parent,ns(title),0,"");
+    let child = menu(title);
+    give(root,"setSubmenu:",child);
+    child
+}
+
+fn mode_entries(parent: u64, base: u64, keys: bool) -> unit needs { native } {
+    for i in range(3) {
+        let key = if !keys { "" } else { if i == 0 { "1" } else { if i == 1 { "2" } else { "3" } } };
+        let id = plus(FOCUS,i);
+        set_cell(plus(base,i),action_entry(parent,control_name(id),id,key))
+    }
+}
+
+fn setup_main_menu() -> unit needs { native } {
+    let bar = menu("Main");
+    let app = submenu(bar,"Pomodora");
+    native_entry(app,"About Pomodora","orderFrontStandardAboutPanel:","");
+    updates_entry(app);
+    separator(app);
+    add_command(app,"Settings…",10,",");
+    separator(app);
+    give(cell(APP),"setServicesMenu:",submenu(app,"Services"));
+    separator(app);
+    native_entry(app,"Hide Pomodora","hide:","h");
+    let hide = menu_entry(app,ns("Hide Others"),mac_sel("hideOtherApplications:"),"h");
+    give(hide,"setKeyEquivalentModifierMask:",1572864);
+    native_entry(app,"Show All","unhideAllApplications:","");
+    separator(app);
+    native_entry(app,"Quit Pomodora","terminate:","q");
+
+    let edit = submenu(bar,"Edit");
+    native_entry(edit,"Undo","undo:","z");
+    let redo = menu_entry(edit,ns("Redo"),mac_sel("redo:"),"z");
+    give(redo,"setKeyEquivalentModifierMask:",SHIFT_CMD);
+    separator(edit);
+    native_entry(edit,"Cut","cut:","x");
+    native_entry(edit,"Copy","copy:","c");
+    native_entry(edit,"Paste","paste:","v");
+    native_entry(edit,"Select All","selectAll:","a");
+
+    let timer = submenu(bar,"Timer");
+    set_cell(MENU_ACTION,action_entry(timer,ns("Start"),TOGGLE,""));
+    add_command(timer,"Reset Timer",RESET,"r");
+    add_command(timer,"Skip Interval",SKIP,"");
+    separator(timer);
+    mode_entries(timer,MENU_MODES,true);
+    separator(timer);
+    add_command(timer,"Set Focus Task…",11,"t");
+    add_command(timer,"Choose Scene…",15,"b");
+    add_command(timer,"Focus History",9,"y");
+
+    let windows = submenu(bar,"Window");
+    native_entry(windows,"Minimize","performMiniaturize:","m");
+    native_entry(windows,"Zoom","performZoom:","");
+    native_entry(windows,"Close","performClose:","w");
+    separator(windows);
+    add_command(windows,"Show Pomodora",SHOW,"0");
+    let mini = action_entry(windows,ns("Mini Timer"),13,"m");
+    give(mini,"setKeyEquivalentModifierMask:",SHIFT_CMD);
+    give(cell(APP),"setWindowsMenu:",windows);
+    give(cell(APP),"setMainMenu:",bar);
+    give(view(TOGGLE),"setKeyEquivalent:",ns(" "));
+    give(view(TOGGLE),"setKeyEquivalentModifierMask:",0)
+}
+
+fn setup_status_menu() -> unit needs { native } {
+    let bar = shared("NSStatusBar","systemStatusBar");
+    let item = keep(scalar(bar,"statusItemWithLength:",fp(negative(1))));
+    set_cell(STATUS_ITEM,item);
+    let b = get(item,"button");
+    give(b,"setImagePosition:",2);
+    give(b,"setFont:",fpair(mac_class("NSFont"),"monospacedDigitSystemFontOfSize:weight:",fp(13),mac_float(18,100)));
+    give(b,"setAccessibilityLabel:",ns("Pomodora"));
+    let options = menu("Pomodora");
+    set_cell(STATUS_INFO,menu_entry(options,ns("Focus"),0,""));
+    set_cell(STATUS_TASK,menu_entry(options,ns(""),0,""));
+    separator(options);
+    set_cell(STATUS_ACTION,action_entry(options,ns("Start"),TOGGLE,""));
+    add_command(options,"Reset Timer",RESET,"");
+    add_command(options,"Skip Interval",SKIP,"");
+    separator(options);
+    mode_entries(options,STATUS_MODES,false);
+    separator(options);
+    add_command(options,"Show Pomodora",SHOW,"");
+    add_command(options,"Mini Timer",13,"");
+    add_command(options,"Choose Scene…",15,"");
+    add_command(options,"Focus History",9,"");
+    add_command(options,"Settings…",10,"");
+    updates_entry(options);
+    separator(options);
+    native_entry(options,"Quit Pomodora","terminate:","q");
+    set_cell(POP_MENU,keep(options));
+    give(b,"setTarget:",cell(DELEGATE));
+    give(b,"setAction:",mac_sel("showPopup:"));
+    give(b,"sendActionOn:",20)
+}
+
+fn status_time() -> unit needs { native } {
+    if cell(STATUS_ITEM) != 0 {
+        let b = get(cell(STATUS_ITEM),"button");
+        give(b,"setTitle:",if cell(STATUS) == READY { ns("") } else { prepend(" ",formatted_time(cell(LEFT))) })
+    }
+}
+
+fn refresh_menus() -> unit needs { native } {
+    let name = ns(toggle_name());
+    give(cell(MENU_ACTION),"setTitle:",append(name," Timer"));
+    give(cell(STATUS_ACTION),"setTitle:",append(name," Timer"));
+    for i in range(3) {
+        let checked = semantics_value(UI,plus(i,FOCUS));
+        give(cell(plus(STATUS_MODES,i)),"setState:",checked);
+        give(cell(plus(MENU_MODES,i)),"setState:",checked)
+    };
+    if cell(STATUS_ITEM) != 0 {
+        let button = get(cell(STATUS_ITEM),"button");
+        let symbol = if cell(STATUS) == PAUSED { "pause.circle" } else {
+            if cell(MODE) == FOCUS { "timer" } else { "cup.and.saucer" }
+        };
+        let img = two(mac_class("NSImage"),"imageWithSystemSymbolName:accessibilityDescription:",ns(symbol),ns("Pomodora"));
+        give(button,"setImage:",img);
+        let phase = ns(phase_title(cell(MODE)));
+        give(button,"setToolTip:",prepend("Pomodora — ",phase));
+        give(cell(STATUS_INFO),"setTitle:",phase);
+        let task = cell(TASK);
+        let length = get(task,"length");
+        give(cell(STATUS_TASK),"setHidden:",flag(length == 0));
+        // Avoid an oversized status menu without splitting grapheme clusters.
+        let clipped = if length > 42 { ns("Task set in Pomodora") } else { task };
+        give(cell(STATUS_TASK),"setTitle:",clipped);
+        status_time()
+    }
+}

@@ -1,0 +1,50 @@
+// Opt-in nonactivating panel. Never interrupt typing in another application.
+const BANNER_TIMER: u64 = 372;
+
+fn schedule_event(selector: bytes, delay: u64) -> u64 needs { native } {
+    let timer = mac_message(mac_class("NSTimer"),mac_sel("timerWithTimeInterval:target:selector:userInfo:repeats:"),
+        cell(DELEGATE),mac_sel(selector),0,0,0,0,mac_float(delay,1000),0,0,0,0,0,0,0);
+    give2(shared("NSRunLoop","mainRunLoop"),"addTimer:forMode:",timer,ns("kCFRunLoopCommonModes"));
+    timer
+}
+
+fn hide_banner() -> unit needs { native } {
+    tell(cell(BANNER_TIMER),"invalidate");
+    set_cell(BANNER_TIMER,0);
+    give(cell(BANNER),"orderOut:",0)
+}
+
+fn show_banner() -> unit needs { native } {
+    hide_banner();
+    if cell(BANNER) == 0 {
+        let win = create_window("NSPanel","Pomodora",314,80,128);
+        set_cell(BANNER,win);
+        give(win,"setOpaque:",0);
+        give(win,"setBackgroundColor:",shared("NSColor","clearColor"));
+        give(win,"setLevel:",25);
+        give(win,"setHidesOnDeactivate:",0);
+        give(win,"setIgnoresMouseEvents:",1);
+        give(win,"setHasShadow:",1);
+        give(win,"setCollectionBehavior:",273)
+    };
+    let panel = cell(BANNER);
+    let root = pane(314,80);
+    give(root,"setWantsLayer:",1);
+    let layer = get(root,"layer");
+    give(layer,"setBackgroundColor:",get(shared("NSColor","windowBackgroundColor"),"CGColor"));
+    let rounded = scalar(layer,"setCornerRadius:",fp(17));
+    let img = one(mac_class("NSImageView"),"imageViewWithImage:",get(cell(APP),"applicationIconImage"));
+    give(img,"setImageScaling:",3);
+    add_view(root,img,12,12,56,56);
+    let title = ns(if cell(FINISHED) == FOCUS { "Focus complete" } else { "Break complete" });
+    let next = prepend(if cell(STATUS) == RUNNING { "Now running · " } else { "Up next · " },ns(phase_title(cell(MODE))));
+    let label = native_label(root,title,78,17,219,22,15,36,false);
+    let status = native_label(root,next,78,42,219,21,13,0,true);
+    give(panel,"setContentView:",root);
+    tell(shared("NSScreen","mainScreen"),"visibleFrame");
+    let x = wrap_add(mac_int(cell(32),1),mac_int(cell(34),1));
+    let y = wrap_add(mac_int(cell(33),1),mac_int(cell(35),1));
+    point(panel,"setFrameTopLeftPoint:",wrap_sub(x,333),wrap_sub(y,18));
+    tell(panel,"orderFrontRegardless");
+    set_cell(BANNER_TIMER,schedule_event("hideBanner:",5500))
+}

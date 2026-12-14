@@ -1,0 +1,121 @@
+// Scene 0 follows the timer. Values 1...18 lock one landscape. Shuffle
+// draws without replacement and persists the remaining bag across launches.
+const SCENES: u64 = 18;
+const SHUFFLE: u64 = 19;
+const SCENE_SETTING: u64 = 360;
+const SHUFFLED: u64 = 361;
+const REMAINING_SCENES: u64 = 362;
+const CURRENT_ART: u64 = 363;
+const CURRENT_ID: u64 = 364;
+const GALLERY: u64 = 365;
+const GALLERY_PAGE: u64 = 366;
+const GALLERY_POPOVER: u64 = 367;
+const GALLERY_BUTTONS: u64 = 800;
+const THUMBNAILS: u64 = 850;
+const GALLERY_ID: u64 = 3000;
+
+fn scene_title(i: u64) -> bytes {
+    if i == 1 { "Sunset Lookout" } else {
+    if i == 2 { "Alpine Dawn" } else {
+    if i == 3 { "Blue Hour" } else {
+    if i == 4 { "Cherry Express" } else {
+    if i == 5 { "Amalfi Coast" } else {
+    if i == 6 { "Aurora Lodge" } else {
+    if i == 7 { "Desert Caravan" } else {
+    if i == 8 { "Kyoto Rain" } else {
+    if i == 9 { "Saturn Rising" } else {
+    if i == 10 { "Cape Light" } else {
+    if i == 11 { "Maple Lake" } else {
+    if i == 12 { "Neon Rooftops" } else {
+    if i == 13 { "Tuscan Sun" } else {
+    if i == 14 { "Blue Lagoon" } else {
+    if i == 15 { "Jade River" } else {
+    if i == 16 { "Lavender Drift" } else {
+    if i == 17 { "Snowline" } else {
+    "Firefly Camp"
+    }}}}}}}}}}}}}}}}}
+}
+
+fn scene_filename(i: u64) -> bytes {
+    if i == 1 { "Lookout" } else {
+    if i == 2 { "Daybreak" } else {
+    if i == 3 { "Moonrise" } else {
+    if i == 4 { "Sakura" } else {
+    if i == 5 { "Amalfi" } else {
+    if i == 6 { "Aurora" } else {
+    if i == 7 { "Sahara" } else {
+    if i == 8 { "Kyoto" } else {
+    if i == 9 { "Orbit" } else {
+    if i == 10 { "Beacon" } else {
+    if i == 11 { "Maple" } else {
+    if i == 12 { "Rooftops" } else {
+    if i == 13 { "Tuscany" } else {
+    if i == 14 { "Reef" } else {
+    if i == 15 { "River" } else {
+    if i == 16 { "Provence" } else {
+    if i == 17 { "Snowline" } else {
+    "Firefly"
+    }}}}}}}}}}}}}}}}}
+}
+
+fn scene_id() -> u64 needs { native } {
+    let choice = cell(SCENE_SETTING);
+    if choice == 0 { cell(MODE) } else { if choice == SHUFFLE { cell(SHUFFLED) } else { choice } }
+}
+
+fn scene_mask(i: u64) -> u64 {
+    fold j in range(minimum(i,18)) with bits = 1 { times(bits,2) }
+}
+
+fn shuffle_next() -> unit needs { native } {
+    let previous = scene_id();
+    let bag = cell(REMAINING_SCENES);
+    let left = if bag == 0 { minus(scene_mask(SCENES),1) } else { bag };
+    let prior = scene_mask(minus(previous,1));
+    let eligible = if left == prior { left } else { minus(left, left & prior) };
+    let choices = count_ones(eligible);
+    if choices > 0 {
+        let index = get(shared("NSUUID","UUID"),"hash") % choices;
+        let chosen = fold i in range(SCENES) with found = 0 {
+            let bit = scene_mask(i);
+            if (bit & eligible) != 0 && count_ones(eligible & minus(bit,1)) == index { plus(i,1) } else { found }
+        };
+        set_cell(REMAINING_SCENES,minus(left,scene_mask(minus(chosen,1))));
+        set_cell(SHUFFLED,chosen)
+    }
+}
+
+fn is_night() -> bool needs { native } {
+    let i = scene_id();
+    i == 3 || i == 6 || i == 8 || i == 9 || i == 12 || i == 18
+}
+fn is_sea() -> bool needs { native } {
+    let i = scene_id();
+    i == 2 || i == 5 || i == 10 || i == 14 || i == 15 || i == 17
+}
+fn scene_file(index: u64, small: bool) -> u64 needs { native } {
+    let root = get(shared("NSBundle","mainBundle"),"resourcePath");
+    let name = append(ns(scene_filename(index)),if small { "-thumb.png" } else { ".png" });
+    one(root,"stringByAppendingPathComponent:",name)
+}
+
+fn landscape() -> u64 needs { native } {
+    let i = scene_id();
+    if i != cell(CURRENT_ID) {
+        let img = one(alloc("NSImage"),"initWithContentsOfFile:",scene_file(i,false));
+        ensure(img != 0 && yes(img,"isValid"),"missing landscape");
+        release(cell(CURRENT_ART));
+        set_cell(CURRENT_ART,img);
+        set_cell(CURRENT_ID,i)
+    };
+    cell(CURRENT_ART)
+}
+
+fn thumb(i: u64) -> u64 needs { native } {
+    let slot = plus(THUMBNAILS,i);
+    if cell(slot) == 0 {
+        let img = one(alloc("NSImage"),"initWithContentsOfFile:",scene_file(i,true));
+        set_cell(slot,img)
+    };
+    cell(slot)
+}

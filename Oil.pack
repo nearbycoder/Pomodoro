@@ -1,0 +1,10 @@
+root pomodora
+package pomodora
+  dep crude
+  source Sources/Oil/Timer.oil
+  source Sources/Oil/Interface.oil
+  source Sources/Oil/Main.oil
+package crude
+  source Vendor/Crude/surface.oil
+  source Vendor/Crude/semantics.oil
+  source Vendor/Crude/flex.oil

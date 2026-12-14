@@ -1,0 +1,59 @@
+// Use Oil's own emitted instructions, literal pool and Mach-O writers.
+// This target emits an MH_OBJECT for the Apple linker so dyld handles all
+// framework imports. Keep Oil code and its PC-relative literals together.
+fn object_name(i: u64) -> bytes {
+    if i == 0 { "_oil_memory" } else { if i == 1 { "_main" } else {
+    if i == 2 { "_objc_getClass" } else { if i == 3 { "_sel_registerName" } else {
+    if i == 4 { "_objc_msgSend" } else { if i == 5 { "_objc_allocateClassPair" } else {
+    if i == 6 { "_objc_registerClassPair" } else { "_class_addMethod" }
+    } } } } } }
+}
+
+fn mac_object(code_size: u64, constants: u64) -> unit needs { native } {
+    let bytes_used = add(code_size, constants);
+    let text = mul(add(bytes_used, 15) / 16, 16);
+    let bss = if cell(45) != 0 { 46137376 + 67108864 } else { 46137376 };
+    let count = cell(MAC_RELOCS);
+    let relocs = add(1024, text);
+    let symbols = add(relocs, mul(count, 8));
+    let names = add(symbols, 8 * 16);
+    let string_bytes = fold i in range(8) with size = 1 {
+        add(size, add(len(object_name(i)), 1))
+    };
+    let table = mul(add(string_bytes, 7) / 8, 8);
+    for i in range(1024) { set(200000 + i, 0) };
+    for i in range(sub(text, bytes_used)) { put(201024, add(bytes_used, i), 0) };
+    set(64, 0);
+    mach_word(4277009103); mach_word(16777228); mach_word(0); mach_word(1);
+    mach_word(4); mach_word(360); mach_quad(0);
+    segment("", 0, add(text, bss), 1024, text, 7, 2);
+    field("__text", 16); field("__TEXT", 16);
+    mach_quad(0); mach_quad(text); mach_word(1024); mach_word(4);
+    mach_word(relocs); mach_word(count); mach_word(1024); advance(12);
+    field("__bss", 16); field("__DATA", 16);
+    mach_quad(text); mach_quad(bss); mach_word(0); mach_word(4);
+    advance(8); mach_word(1); advance(12);
+    // LC_BUILD_VERSION, LC_SYMTAB, LC_DYSYMTAB
+    mach_word(50); mach_word(24); mach_word(1); mach_word(851968); mach_quad(0);
+    mach_word(2); mach_word(24); mach_word(symbols); mach_word(8);
+    mach_word(names); mach_word(table);
+    mach_word(11); mach_word(80); mach_word(0); mach_word(1);
+    mach_word(1); mach_word(1); mach_word(2); mach_word(6); advance(48);
+    layout_check(mach_pos() == 392, "Mac object header");
+    set(64, relocs);
+    for i in range(count) {
+        let at = add(MAC_RELOCS + 1, mul(sub(sub(count, i), 1), 2));
+        mach_word(cell(at)); mach_word(getn(at, 1))
+    };
+    layout_check(mach_pos() == symbols, "Mac object relocations");
+    let end = fold i in range(8) with strx = 1 {
+        mach_word(strx);
+        mach_word(if i == 0 { 526 } else { if i == 1 { 271 } else { 1 } });
+        mach_quad(if i == 0 { text } else { 0 });
+        add(strx, add(len(object_name(i)), 1))
+    };
+    layout_check(mach_pos() == names, "Mac object symbol table");
+    octet(0);
+    for i in range(8) { field(object_name(i), add(len(object_name(i)), 1)) };
+    for i in range(sub(table, string_bytes)) { octet(0) }
+}

@@ -1,0 +1,171 @@
+// The sky stays still while the native text field redraws the seconds.
+fn draw_scene() -> unit needs { native } {
+    let img = landscape();
+    let art = rect(img,"drawInRect:",0,0,600,600);
+    let wash = if is_night() { rgba(3,6,30,12) } else { rgba(255,249,230,36) };
+    let light = later(two(alloc("NSGradient"),"initWithStartingColor:endingColor:",wash,tint(wash,0)));
+    let top = mac_message(light,mac_sel("drawInRect:angle:"),0,0,0,0,0,0, 0,0,fp(600),fp(405),fp(90),0,0,0);
+    let dusk = rgba(10,8,16,if scene_id() > 3 { 86 } else { 65 });
+    let fade = later(two(alloc("NSGradient"),"initWithStartingColor:endingColor:",tint(dusk,0),dusk));
+    let foot = mac_message(fade,mac_sel("drawInRect:angle:"),0,0,0,0,0,0, 0,fp(482),fp(600),fp(118),fp(90),0,0,0);
+
+    let start = plus(semantics_require(UI,FOCUS),8);
+    let finish = plus(semantics_require(UI,LONG),8);
+    let segment = rounded_path(minus(cell(start),4),minus(cell(plus(start,1)),4),
+        plus(minus(plus(cell(finish),cell(plus(finish,2))),cell(start)),8),44,22);
+    fill_path(segment,if is_night() { tint(white(),13) } else { tint(ink(),8) });
+    stroke_path(segment,if is_night() { tint(white(),14) } else { tint(ink(),6) },8)
+}
+
+fn tiny_tomato(x: u64, y: u64, full: bool) -> unit needs { native } {
+    let fruit = if full { rgba(223,66,37,100) } else { tint(ink(),25) };
+    let leaf = if full { rgba(53,100,57,100) } else { tint(ink(),25) };
+    oval(x,plus(y,4),19,15,fruit);
+    oval(plus(x,1),plus(y,5),15,12,if full { rgba(250,85,46,100) } else { tint(ink(),5) });
+    let stem = shared("NSBezierPath","bezierPath");
+    point(stem,"moveToPoint:",plus(x,9),plus(y,5));
+    point(stem,"lineToPoint:",plus(x,10),plus(y,1));
+    point(stem,"lineToPoint:",plus(x,13),y);
+    give(stem,"setLineCapStyle:",1);
+    stroke_path(stem,leaf,19);
+    let petals = shared("NSBezierPath","bezierPath");
+    point(petals,"moveToPoint:",plus(x,3),plus(y,3));
+    point(petals,"lineToPoint:",plus(x,9),plus(y,4));
+    point(petals,"lineToPoint:",plus(x,16),plus(y,2));
+    point(petals,"lineToPoint:",plus(x,13),plus(y,5));
+    point(petals,"lineToPoint:",plus(x,15),plus(y,7));
+    point(petals,"lineToPoint:",plus(x,10),plus(y,6));
+    point(petals,"lineToPoint:",plus(x,7),plus(y,9));
+    point(petals,"lineToPoint:",plus(x,7),plus(y,6));
+    tell(petals,"closePath");
+    fill_path(petals,leaf);
+    if full { oval(plus(x,3),plus(y,8),3,2,tint(white(),58)) }
+}
+
+fn draw_brand() -> unit needs { native } {
+    let title = control_name(14);
+    let attrs = text_attrs(rounded_font(16,40,false),ink(),3);
+    let w = text_size(title,attrs);
+    let x = minus(240,plus(w,25)) / 2;
+    tiny_tomato(x,7,true);
+    draw_text(title,plus(x,25),17,plus(w,2),attrs,1)
+}
+
+fn draw_clock() -> unit needs { native } {
+    let time = formatted_time(cell(LEFT));
+    let size = if cell(LEFT) > 5999000 { 107 } else { 128 };
+    draw_numerals(if size == 128 { LARGE_DIGITS } else { WIDE_DIGITS },time,size,21,552,65)
+}
+
+fn round_title() -> u64 needs { native } {
+    if cell(MODE) == FOCUS {
+        join(append(prepend("Session ",decimal(next_round()))," of "),decimal(cell(INTERVAL)))
+    } else {
+        join(append(prepend("Next up  ·  ",decimal(cell(MINUTES)))," min "),ns("focus"))
+    }
+}
+
+fn draw_round() -> unit needs { native } {
+    let line = round_title();
+    let style = text_attrs(rounded_font(14,25,false),tint(ink(),79),0);
+    let label_width = text_size(line,style);
+    let count = cell(INTERVAL);
+    let marks = if cell(MODE) == FOCUS { plus(times(count,14),15) } else { 0 };
+    let left = minus(540,plus(label_width,marks)) / 2;
+    if cell(MODE) == FOCUS {
+        for i in range(count) {
+            let x = plus(left,times(14,i));
+            if i == cell(COMPLETED) {
+                oval(x,7,10,10,accent());
+                if cell(STATUS) != READY {
+                    oval(plus(x,3),10,4,4,white())
+                }
+            } else {
+                if i < cell(COMPLETED) {
+                    oval(x,7,10,10,ink())
+                } else {
+                    let outline = rect(mac_class("NSBezierPath"),"bezierPathWithOvalInRect:",plus(x,1),8,8,8);
+                    stroke_path(outline,tint(ink(),40),14)
+                }
+            }
+        }
+    };
+    draw_text(line,plus(left,marks),12,plus(label_width,2),style,1)
+}
+
+fn draw_mode(id: u64, w: u64, hover: bool) -> unit needs { native } {
+    let selected = semantics_value(UI,id) == 1;
+    if selected {
+        shadow_begin(tint(shade(),13),1,3);
+        pill(0,0,w,36,18,rgba(255,251,239,100));
+        shadow_end()
+    } else {
+        if hover { pill(0,0,w,36,18,tint(white(),19)) }
+    };
+    let tone = if selected { if is_night() { shade() } else { ink() } } else { tint(ink(),82) };
+    centered(control_name(id),0,18,w,14,if selected { 32 } else { 20 },tone)
+}
+
+fn draw_transport(id: u64, hover: bool, pressed: bool) -> unit needs { native } {
+    if id == TOGGLE {
+        let dark = is_night();
+        let color = if dark { rgba(24,25,70,100) } else { white() };
+        let fill = if pressed { if dark { rgba(205,195,248,100) } else { ink() } } else { accent() };
+        let shape = rounded_path(1,1,154,52,26);
+        fill_path(shape,fill);
+        if hover && !pressed { fill_path(shape,tint(white(),10)) };
+        stroke_path(shape,tint(ink(),10),9);
+        let title = control_name(TOGGLE);
+        let attrs = text_attrs(rounded_font(18,32,false),color,1);
+        let tw = text_size(title,attrs);
+        let origin = minus(156,plus(27,tw)) / 2;
+        icon(if cell(STATUS) == RUNNING { "pause.fill" } else { "play.fill" },plus(origin,9),27,16,30,color);
+        draw_text(title,plus(origin,27),27,plus(tw,1),attrs,1)
+    } else {
+        let shape = rounded_path(1,1,46,46,23);
+        let alpha = if is_night() { 15 } else { 44 };
+        fill_path(shape,tint(white(),plus(alpha,if hover { 16 } else { 0 })));
+        stroke_path(shape,tint(white(),44),10);
+        if pressed { fill_path(shape,tint(ink(),12)) };
+        if id == RESET { icon("arrow.counterclockwise",24,24,19,27,ink()) } else {
+            icon("forward.end.fill",25,24,16,20,ink())
+        }
+    }
+}
+
+fn draw_toolbar(id: u64, hover: bool) -> unit needs { native } {
+    let header = id <= 10;
+    let size = if header { 32 } else { 38 };
+    let tone = if header { tint(ink(),89) } else { white() };
+    if hover { pill(0,0,size,size,size / 2,tint(tone,12)) };
+    let name = if id == 9 { "chart.bar.fill" } else { if id == 10 { "gearshape" } else {
+        if id == 12 { if cell(AMBIENCE) == 0 { "waveform" } else { "waveform.circle.fill" } } else { "pip.enter" }
+    } };
+    icon(name,size / 2,size / 2,if header { 17 } else { 19 },20,tone)
+}
+
+fn draw_task(hover: bool) -> unit needs { native } {
+    let actual = get(cell(TASK),"length") != 0;
+    let label = if actual { cell(TASK) } else { ns("Set a focus task") };
+    let attrs = text_attrs(font(14,25),white(),0);
+    let w = minimum(404,plus(text_size(label,attrs),53));
+    if hover { pill(0,0,w,38,18,tint(white(),14)) };
+    icon(if actual { "pencil" } else { "plus.circle" },18,19,17,20,white());
+    draw_text(label,36,19,358,attrs,1)
+}
+
+fn draw_element(o: u64, id: u64) -> unit needs { native } {
+    let pressed = !is_label(id) && yes(o,"isHighlighted");
+    let hover = cell(HOVER) == o || pressed;
+    if id == 14 { draw_brand() };
+    if id == CLOCK { draw_clock() };
+    if id == ROUND { draw_round() };
+    if id >= FOCUS && id <= LONG { draw_mode(id,cell(plus(semantics_require(UI,id),10)),hover) };
+    if id >= RESET && id <= SKIP { draw_transport(id,hover,pressed) };
+    if id == 9 || id == 10 || id == 12 || id == 13 { draw_toolbar(id,hover) };
+    if id == 15 {
+        if hover { oval(0,0,38,38,tint(white(),14)) };
+        icon("photo.on.rectangle",19,19,18,22,white())
+    };
+    if id == 11 { draw_task(hover) }
+}

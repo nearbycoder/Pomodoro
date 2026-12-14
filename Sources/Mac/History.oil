@@ -1,0 +1,134 @@
+const HISTORY_CHART: u64 = 371;
+const CLEAR_HISTORY: u64 = 105;
+
+// Bucket intervals by the local calendar day when the focus completed.
+// Calendar arithmetic respects daylight-saving transitions.
+fn day_start(index: u64) -> u64 needs { native } {
+    let cal = shared("NSCalendar","currentCalendar");
+    let today = one(cal,"startOfDayForDate:",shared("NSDate","date"));
+    mac_message(cal,mac_sel("dateByAddingUnit:value:toDate:options:"),16,negative(index),today,0,0,0, 0,0,0,0,0,0,0,0)
+}
+
+fn day_boundary(index: u64) -> u64 needs { native } {
+    let date = day_start(index);
+    tell(date,"timeIntervalSince1970");
+    mac_int(cell(32),1000)
+}
+fn day_minutes(index: u64) -> u64 needs { native } {
+    let first = day_boundary(index);
+    let end = if index == 0 { 1000000000000000 } else { day_boundary(minus(index,1)) };
+    let log = cell(SESSIONS);
+    fold i in range(get(log,"count")) with sum = 0 {
+        let item = at(log,i);
+        let t = get(lookup(item,"ended"),"unsignedLongLongValue");
+        if t >= first && t < end { plus(sum,get(lookup(item,"minutes"),"unsignedIntegerValue")) } else { sum }
+    }
+}
+
+fn display_date(d: u64, style: bytes) -> u64 needs { native } {
+    let fmt = later(make("NSDateFormatter"));
+    give(fmt,"setLocalizedDateFormatFromTemplate:",ns(style));
+    one(fmt,"stringFromDate:",d)
+}
+
+fn draw_history() -> unit needs { native } {
+    let dark = rgba(68,31,25,100);
+    let red = rgba(191,52,31,100);
+    let week = fold i in range(7) with sum = 0 { plus(sum,day_minutes(i)) };
+    let high = fold i in range(7) with value = 1 {
+        let m = day_minutes(i);
+        if m > value { m } else { value }
+    };
+    pill(0,0,376,195,16,rgba(255,239,219,100));
+    let title = append(decimal(week),if week == 1 { " minute" } else { " minutes" });
+    draw_text(title,19,24,190,text_attrs(rounded_font(20,40,true),dark,3),1);
+    draw_text(ns("Last 7 days"),221,24,135,text_attrs(font(13,20),tint(dark,76),0),2);
+    if high > 0 {
+        for i in range(7) {
+            let day = minus(6,i);
+            let n = day_minutes(day);
+            let h = plus(3,times(n,79) / high);
+            let x = plus(13,times(i,50));
+            let color = if day == 0 { red } else { dark };
+            let y = minus(149,h);
+            pill(plus(10,x),y,30,h,minimum(8,h / 2),if n == 0 { tint(color,17) } else {
+                if day == 0 { red } else { rgba(239,139,94,100) }
+            });
+            if n > 0 { centered(decimal(n),x,minus(y,12),50,12,29,color) };
+            centered(display_date(day_start(day),"EEE"),x,170,50,12,if day == 0 { 39 } else { 19 },color)
+        }
+    };
+    give(cell(HISTORY_CHART),"setAccessibilityLabel:",append(title," of focus over the last 7 days"))
+}
+
+private fn history_row(list: u64, index: u64) -> unit needs { native } {
+    let entry = at(cell(SESSIONS),index);
+    let name = saved_string(lookup(entry,"task"));
+    let title = if get(name,"length") == 0 { ns("Focus session") } else { name };
+    let y = times(index,51);
+    let label = native_label(list,title,2,plus(y,4),268,19,13,28,false);
+    give(label,"setToolTip:",title);
+    let date = date_ms(saved_number(lookup(entry,"ended"),0));
+    let time = native_label(list,display_date(date,"MMMdjmm"),2,plus(y,24),270,18,12,0,true);
+    let duration = append(get(lookup(entry,"minutes"),"stringValue")," min");
+    let minutes = native_label(list,duration,266,plus(y,13),91,22,14,27,false);
+    give(minutes,"setAlignment:",2);
+    hairline(list,2,plus(y,47),356)
+}
+
+fn refresh_history() -> unit needs { native } {
+    let win = cell(HISTORY_WINDOW);
+    if win != 0 {
+        let root = pane(420,502);
+        give(win,"setContentView:",root);
+        let chart = later(make("PomodoraCanvas"));
+        set_cell(HISTORY_CHART,chart);
+        add_view(root,chart,22,16,376,195);
+        let log = cell(SESSIONS);
+        let n = get(log,"count");
+        let header = native_label(root,ns(if n > 100 { "Last 100 sessions" } else { "Recent sessions" }),22,233,250,22,16,37,false);
+        if n == 0 {
+            let image = icon_image("cup.and.saucer",34,18,shared("NSColor","secondaryLabelColor"));
+            let cup = one(mac_class("NSImageView"),"imageViewWithImage:",image);
+            add_view(root,cup,181,306,58,47);
+            let heading = native_label(root,ns("No focus sessions yet"),20,369,380,23,15,34,false);
+            give(heading,"setAlignment:",1);
+            let note = native_label(root,ns("Finish a focus timer to see it here."),20,394,380,20,13,0,true);
+            give(note,"setAlignment:",1)
+        } else {
+            let reset = three(mac_class("NSButton"),"buttonWithTitle:target:action:",ns("Clear…"),cell(DELEGATE),mac_sel("onAction:"));
+            give(reset,"setTag:",CLEAR_HISTORY);
+            add_view(root,reset,316,228,86,30);
+            let scroll = later(make("NSScrollView"));
+            give(scroll,"setHasVerticalScroller:",1);
+            give(scroll,"setDrawsBackground:",0);
+            add_view(root,scroll,22,267,376,214);
+            let count = minimum(n,100);
+            let list = pane(360,times(count,51));
+            for i in range(count) { history_row(list,i) };
+            give(scroll,"setDocumentView:",list)
+        }
+    }
+}
+
+fn show_history() -> unit needs { native } {
+    if cell(HISTORY_WINDOW) == 0 {
+        set_cell(HISTORY_WINDOW,create_window("NSWindow","Focus History",420,502,3))
+    };
+    refresh_history();
+    present_window(cell(HISTORY_WINDOW))
+}
+
+fn clear_history() -> unit needs { native } {
+    let alert = later(make("NSAlert"));
+    give(alert,"setMessageText:",ns("Clear all focus history?"));
+    give(alert,"setInformativeText:",ns("This permanently deletes the session log on this Mac. Your timer and current task will stay as they are."));
+    give(alert,"addButtonWithTitle:",ns("Cancel"));
+    give(alert,"addButtonWithTitle:",ns("Clear History"));
+    if get(alert,"runModal") == 1001 {
+        tell(cell(SESSIONS),"removeAllObjects");
+        save_state();
+        refresh_history();
+        invalidate(pop_field(9))
+    }
+}

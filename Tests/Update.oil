@@ -1,0 +1,53 @@
+// This is the executable in a disposable previous-version app. It never
+// launches the production timer, loads its workspace or prompts the user.
+// Ask the production Sparkle framework for its normal background cycle and
+// quit as soon as its installer confirms staging.
+fn finish_test() -> unit needs { native } {
+    let queued = mac_message(cell(300),mac_sel("performSelector:withObject:afterDelay:"),
+        mac_sel("terminate:"),0,0,0,0,0,mac_float(1,2),0,0,0,0,0,0,0);
+}
+
+fn describe_error(error: u64) -> unit needs { native } {
+    let info = one(append(get(error,"description"),"\n"),"dataUsingEncoding:",4);
+    give(shared("NSFileHandle","fileHandleWithStandardError"),"writeData:",info)
+}
+
+fn cocoa_event(receiver: u64, selector: u64, sender: u64, detail: u64) -> u64 needs { native, stdout } {
+    if selector == mac_sel("updater:didFindValidUpdate:") { print("Update offered") };
+    if selector == mac_sel("updater:didDownloadUpdate:") { print("Update downloaded") };
+    if selector == mac_sel("updater:didExtractUpdate:") { print("Update extracted") };
+    if selector == mac_sel("updater:willInstallUpdateOnQuit:immediateInstallationBlock:") {
+        print("Ready to install on quit");
+        finish_test()
+    };
+    if selector == mac_sel("updater:didAbortWithError:") || selector == mac_sel("updaterDidNotFindUpdate:error:") {
+        describe_error(detail);
+        finish_test()
+    };
+    0
+}
+
+fn main() -> unit needs { native, stdout } {
+    let pool = make("NSAutoreleasePool");
+    let app = shared("NSApplication","sharedApplication");
+    give(app,"setActivationPolicy:",1);
+    set_cell(300,app);
+    let cls = subclass("NSObject","PomodoraUpdateTest");
+    bind_method(cls,"updater:didFindValidUpdate:","v@:@@");
+    bind_method(cls,"updater:didDownloadUpdate:","v@:@@");
+    bind_method(cls,"updater:didExtractUpdate:","v@:@@");
+    bind_method(cls,"updater:willInstallUpdateOnQuit:immediateInstallationBlock:","B@:@@@?");
+    bind_method(cls,"updater:didAbortWithError:","v@:@@");
+    bind_method(cls,"updaterDidNotFindUpdate:error:","v@:@@");
+    mac_register(cls);
+    let delegate = get(cls,"new");
+    let controller = three(alloc("SPUStandardUpdaterController"),
+        "initWithStartingUpdater:updaterDelegate:userDriverDelegate:",1,delegate,0);
+    let updater = get(controller,"updater");
+    ensure(yes(updater,"automaticallyDownloadsUpdates"),"automatic download disabled");
+    ensure(yes(updater,"automaticallyChecksForUpdates"),"automatic check disabled");
+    let queued = mac_message(updater,mac_sel("performSelector:withObject:afterDelay:"),
+        mac_sel("checkForUpdatesInBackground"),0,0,0,0,0,mac_float(1,2),0,0,0,0,0,0,0);
+    tell(app,"run");
+    tell(pool,"drain")
+}

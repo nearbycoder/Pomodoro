@@ -1,0 +1,275 @@
+// The popover and always-on-top player are two projections of the same
+// Crude group. Their action tags encode a surface and the original ID.
+const POP: u64 = 350;
+const POP_VIEW: u64 = 351;
+const POP_MENU: u64 = 352;
+const POP_BUTTON: u64 = 353;
+const POP_FIELDS: u64 = 700;
+const MINI_FIELDS: u64 = 750;
+const POP_ID: u64 = 1000;
+const MINI_ID: u64 = 2000;
+const POP_WIDTH: u64 = 328;
+const POP_HEIGHT: u64 = 384;
+
+fn pop_field(id: u64) -> u64 needs { native } { cell(plus(POP_FIELDS,id)) }
+fn mini_field(id: u64) -> u64 needs { native } { cell(plus(MINI_FIELDS,id)) }
+fn close_popup() -> unit needs { native } { tell(cell(POP),"close") }
+
+private fn compact_title(id: u64) -> u64 needs { native } {
+    if id == 14 { ns("Open Pomodora") } else { if id == 15 { ns("More options") } else {
+        if id == 16 { ns("Return to main window") } else { control_name(id) }
+    } }
+}
+
+fn compact_control(base: u64, id: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    let tag = plus(base,id);
+    let label = if id == 17 { ns("Choose scene") } else { compact_title(id) };
+    let v = if id == CLOCK || id == ROUND { canvas_label(tag,label) } else { simple_button(tag,label) };
+    let pop = base == POP_ID;
+    let parent = cell(if pop { POP_VIEW } else { MINI_CANVAS });
+    add_view(parent,v,x,y,w,h);
+    set_cell(plus(if pop { POP_FIELDS } else { MINI_FIELDS },id),v)
+}
+
+private fn row_part(w: u64, h: u64) -> unit needs { native } {
+    flex_item(ROW,w,w,w,0,0,h)
+}
+
+private fn mount_row(first: u64, y: u64, height: u64) -> unit needs { native } {
+    ensure(flex_layout(ROW,0,y,POP_WIDTH,height) == 0, "popover overflow");
+    for i in range(flex_count(ROW)) {
+        compact_control(POP_ID,plus(first,i),flex_x(ROW,i),flex_y(ROW,i),flex_w(ROW,i),flex_h(ROW,i))
+    }
+}
+
+fn setup_popup() -> unit needs { native } {
+    let pop = make("NSPopover");
+    let controller = later(make("NSViewController"));
+    let root = rect(alloc("PomodoraCanvas"),"initWithFrame:",0,0,POP_WIDTH,POP_HEIGHT);
+    set_cell(POP,pop);
+    set_cell(POP_VIEW,root);
+    give(root,"setWantsLayer:",1);
+    give(controller,"setView:",root);
+    give(pop,"setContentViewController:",controller);
+    point(pop,"setContentSize:",POP_WIDTH,POP_HEIGHT);
+    give(pop,"setBehavior:",1);
+    give(pop,"setAnimates:",1);
+    compact_control(POP_ID,14,10,8,145,33);
+    compact_control(POP_ID,10,247,8,32,32);
+    compact_control(POP_ID,15,282,8,32,32);
+    flex_row(ROW,3,1,flex_center(),flex_stretch());
+    row_part(78,30); row_part(99,30); row_part(99,30);
+    mount_row(FOCUS,54,30);
+    compact_control(POP_ID,CLOCK,4,91,320,84);
+    compact_control(POP_ID,ROUND,8,172,312,22);
+    flex_row(ROW,3,12,flex_center(),flex_center());
+    row_part(36,36); row_part(119,42); row_part(36,36);
+    mount_row(RESET,204,42);
+    compact_control(POP_ID,9,10,339,190,35);
+    compact_control(POP_ID,17,200,339,35,35);
+    compact_control(POP_ID,12,240,339,35,35);
+    compact_control(POP_ID,13,280,339,35,35)
+}
+
+fn toggle_popup() -> unit needs { native } {
+    let pop = cell(POP);
+    let anchor = get(cell(STATUS_ITEM),"button");
+    let event = get(cell(APP),"currentEvent");
+    if get(event,"type") == 4 || (get(event,"modifierFlags") & 262144) != 0 {
+        close_popup();
+        give(cell(STATUS_ITEM),"popUpStatusItemMenu:",cell(POP_MENU))
+    } else {
+        if yes(pop,"isShown") { close_popup() } else {
+            hide_gallery();
+            refresh_compact();
+            tell(anchor,"bounds");
+            let ignored = mac_message(pop,mac_sel("showRelativeToRect:ofView:preferredEdge:"),
+                anchor,1,0,0,0,0,cell(32),cell(33),cell(34),cell(35),0,0,0,0);
+        }
+    }
+}
+
+fn popup_more() -> unit needs { native } {
+    let button = pop_field(15);
+    let shown = mac_message(cell(POP_MENU),mac_sel("popUpMenuPositioningItem:atLocation:inView:"),
+        0,button,0,0,0,0,0,fp(32),0,0,0,0,0,0);
+}
+
+fn setup_mini() -> unit needs { native } {
+    let win = create_window("NSPanel","Pomodora Mini",286,78,128);
+    set_cell(MINI_WINDOW,win);
+    give(win,"setOpaque:",0);
+    give(win,"setHasShadow:",1);
+    give(win,"setBackgroundColor:",shared("NSColor","clearColor"));
+    give(win,"setLevel:",3);
+    give(win,"setHidesOnDeactivate:",0);
+    give(win,"setMovableByWindowBackground:",1);
+    give(win,"setCollectionBehavior:",257);
+    let v = rect(alloc("PomodoraCanvas"),"initWithFrame:",0,0,286,78);
+    set_cell(MINI_CANVAS,v);
+    give(win,"setContentView:",v);
+    give(v,"setWantsLayer:",1);
+    give(get(v,"layer"),"setMasksToBounds:",1);
+    let radius = scalar(get(v,"layer"),"setCornerRadius:",fp(19));
+    compact_control(MINI_ID,CLOCK,13,5,126,64);
+    compact_control(MINI_ID,TOGGLE,146,17,44,44);
+    compact_control(MINI_ID,SKIP,196,20,36,38);
+    compact_control(MINI_ID,16,236,20,36,38);
+    if cell(TESTING) == 0 { give(win,"setFrameAutosaveName:",ns("Pomodora.Mini")) }
+}
+
+fn toggle_mini() -> unit needs { native } {
+    if yes(cell(MINI_WINDOW),"isVisible") { raise_main() } else {
+        close_popup();
+        give(cell(WINDOW),"orderOut:",0);
+        refresh_compact();
+        tell(cell(MINI_WINDOW),"orderFrontRegardless")
+    }
+}
+
+fn compact_clock() -> unit needs { native } {
+    // A hidden surface receives the latest state when it opens.
+    let all = cell(TESTING) != 0;
+    if all || yes(cell(MINI_WINDOW),"isVisible") {
+        give(mini_field(CLOCK),"setStringValue:",formatted_time(cell(LEFT)));
+        invalidate(mini_field(CLOCK))
+    };
+    if all || yes(cell(POP),"isShown") {
+        give(pop_field(CLOCK),"setStringValue:",formatted_time(cell(LEFT)));
+        invalidate(pop_field(CLOCK))
+    }
+}
+
+fn refresh_compact() -> unit needs { native } {
+    let time = formatted_time(cell(LEFT));
+    give(mini_field(CLOCK),"setStringValue:",time);
+    give(pop_field(CLOCK),"setStringValue:",time);
+    give(pop_field(ROUND),"setStringValue:",round_title());
+    give(pop_field(17),"setToolTip:",get(view(15),"toolTip"));
+    give(pop_field(17),"setAccessibilityLabel:",get(view(15),"toolTip"));
+    let action = ns(toggle_name());
+    for i in range(2) {
+        let item = if i == 0 { mini_field(TOGGLE) } else { pop_field(TOGGLE) };
+        give(item,"setAccessibilityLabel:",action);
+        give(item,"setToolTip:",action)
+    };
+    for i in range(18) {
+        invalidate(pop_field(i));
+        invalidate(mini_field(i))
+    };
+    invalidate(cell(MINI_CANVAS));
+    invalidate(cell(POP_VIEW))
+}
+
+private fn darken(base: u64, w: u64, h: u64, alpha: u64) -> unit needs { native } {
+    let color = rgba(16,10,21,alpha);
+    let gradient = later(two(alloc("NSGradient"),"initWithStartingColor:endingColor:",tint(color,0),color));
+    let drawn = mac_message(gradient,mac_sel("drawInRect:angle:"),0,0,0,0,0,0,0,fp(base),fp(w),fp(h),fp(90),0,0,0);
+}
+
+fn popup_background() -> unit needs { native } {
+    // Keep the illustration square. Extend the nearly uniform upper sky
+    // into the header and keep the horizon below the transport controls.
+    let img = landscape();
+    let edge = minus(POP_HEIGHT,POP_WIDTH);
+    tell(mac_class("NSGraphicsContext"),"saveGraphicsState");
+    let flip = shared("NSAffineTransform","transform");
+    point(flip,"translateXBy:yBy:",0,edge);
+    point(flip,"scaleXBy:yBy:",1,negative(2));
+    tell(flip,"concat");
+    let sky = rect(img,"drawInRect:",0,0,POP_WIDTH,POP_WIDTH);
+    tell(mac_class("NSGraphicsContext"),"restoreGraphicsState");
+    let scene = rect(img,"drawInRect:",0,edge,POP_WIDTH,POP_WIDTH);
+    darken(286,POP_WIDTH,98,87);
+    pill(22,51,284,36,18,tint(ink(),9))
+}
+
+fn mini_background() -> unit needs { native } {
+    let art = rect(landscape(),"drawInRect:",0,negative(194),286,286);
+    pill(0,0,286,78,0,rgba(18,12,24,57))
+}
+
+private fn popup_toggle(hover: bool) -> unit needs { native } {
+    let color = if is_night() { rgba(24,25,70,100) } else { white() };
+    pill(0,1,119,40,20,accent());
+    if hover { pill(0,1,119,40,20,tint(white(),13)) };
+    let style = text_attrs(rounded_font(15,33,false),color,1);
+    let label = ns(toggle_name());
+    let w = text_size(label,style);
+    let x = minus(119,plus(w,20)) / 2;
+    icon(if cell(STATUS) == RUNNING { "pause.fill" } else { "play.fill" },plus(x,7),21,12,30,color);
+    draw_text(label,plus(x,20),21,plus(w,2),style,1)
+}
+
+fn popup_element(o: u64, id: u64) -> unit needs { native } {
+    let hover = cell(HOVER) == o || (id != CLOCK && id != ROUND && yes(o,"isHighlighted"));
+    if id == 14 {
+        if hover { pill(0,0,145,33,14,tint(ink(),8)) };
+        tiny_tomato(7,6,true);
+        draw_text(ns("Pomodora"),32,16,83,text_attrs(rounded_font(15,36,false),ink(),1),1);
+        icon("arrow.up.right",119,16,10,29,tint(ink(),65))
+    };
+    if id == 10 { draw_toolbar(10,hover) };
+    if id == 15 {
+        if hover { oval(0,0,32,32,tint(ink(),10)) };
+        icon("ellipsis.circle",16,16,17,17,ink())
+    };
+    if id >= FOCUS && id <= LONG {
+        let w = if id == FOCUS { 78 } else { 99 };
+        let selected = semantics_value(UI,id) == 1;
+        if selected { pill(0,0,w,30,15,rgba(255,251,239,100)) } else {
+            if hover { pill(0,0,w,30,15,tint(white(),17)) }
+        };
+        centered(control_name(id),0,15,w,12,if selected { 32 } else { 20 },if selected && is_night() { shade() } else { ink() })
+    };
+    if id == CLOCK {
+        let size = if cell(LEFT) > 5999000 { 69 } else { 82 };
+        draw_numerals(if size == 82 { POP_DIGITS } else { POP_WIDE_DIGITS },formatted_time(cell(LEFT)),size,14,320,43)
+    };
+    if id == ROUND {
+        draw_text(round_title(),0,11,312,text_attrs(rounded_font(13,28,false),tint(ink(),78),0),0)
+    };
+    if id == TOGGLE { popup_toggle(hover) };
+    if id == RESET || id == SKIP {
+        let base = if is_night() { rgba(20,18,47,64) } else { rgba(255,249,239,72) };
+        oval(0,0,36,36,base);
+        oval(0,0,36,36,tint(white(),if hover { 27 } else { 10 }));
+        stroke_path(rounded_path(1,1,34,34,17),tint(white(),31),9);
+        icon(if id == RESET { "arrow.counterclockwise" } else { "forward.end.fill" },18,18,14,24,ink())
+    };
+    if id == 9 {
+        if hover { pill(0,0,160,35,17,tint(white(),15)) };
+        icon("chart.bar.fill",17,17,14,20,white());
+        let summary = append(decimal(day_minutes(0))," min today");
+        draw_text(summary,33,17,150,text_attrs(font(13,28),white(),0),1)
+    };
+    if id == 17 {
+        if hover { oval(0,0,35,35,tint(white(),14)) };
+        icon("photo.on.rectangle",17,17,17,20,white())
+    };
+    if id == 12 || id == 13 { draw_toolbar(id,hover) }
+}
+
+fn mini_element(o: u64, id: u64) -> unit needs { native } {
+    if id == CLOCK {
+        let state = if cell(STATUS) == PAUSED { "Paused" } else { phase_title(cell(MODE)) };
+        draw_text(ns(state),3,14,120,text_attrs(font(12,30),tint(white(),89),0),1);
+        draw_text(formatted_time(cell(LEFT)),1,41,124,text_attrs(rounded_font(32,30,true),white(),8),1);
+        pill(3,62,105,2,1,tint(white(),25));
+        let total = cell(TOTAL);
+        if total > 0 {
+            let n = times(105,minus(total,cell(LEFT))) / total;
+            if n > 0 { pill(3,62,n,2,1,white()) }
+        }
+    } else {
+        let hover = cell(HOVER) == o || yes(o,"isHighlighted");
+        if id == TOGGLE {
+            oval(1,1,42,42,tint(white(),if hover { 100 } else { 90 }));
+            let running = cell(STATUS) == RUNNING;
+            icon(if running { "pause.fill" } else { "play.fill" },if running { 22 } else { 23 },22,16,28,shade())
+        } else {
+            if hover { oval(0,1,36,36,tint(white(),17)) };
+            icon(if id == SKIP { "forward.end.fill" } else { "pip.exit" },18,19,16,25,white())
+        }
+    }
+}

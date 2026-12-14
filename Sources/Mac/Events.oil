@@ -1,0 +1,190 @@
+// All surfaces read from the same clock. A running timer wakes up on the
+// next second boundary. Paused and idle timers have no repeating work.
+const ACTIVITY: u64 = 373;
+
+fn schedule_tick() -> unit needs { native } {
+    tell(cell(TICK),"invalidate");
+    set_cell(TICK,0);
+    let process = shared("NSProcessInfo","processInfo");
+    if cell(STATUS) == RUNNING {
+        if cell(ACTIVITY) == 0 && cell(TESTING) == 0 {
+            // User-initiated work, allowing idle system sleep.
+            set_cell(ACTIVITY,keep(two(process,"beginActivityWithOptions:reason:",15728639,ns("Pomodora timer"))))
+        };
+        let remaining = minus(cell(DEADLINE),clock_ms());
+        let delay = until_tick(remaining);
+        set_cell(TICK,schedule_event("onTick:",delay))
+    } else {
+        if cell(ACTIVITY) != 0 {
+            give(process,"endActivity:",cell(ACTIVITY));
+            release(cell(ACTIVITY));
+            set_cell(ACTIVITY,0)
+        }
+    }
+}
+
+// Consume an elapsed interval once, even after restoring a saved workspace.
+// Never issue an old alert for an interval that finished while the app was off.
+fn settle(now: u64, alerts: bool) -> bool needs { native } {
+    reconcile(now);
+    let ended = cell(FINISHED) != 0;
+    if ended {
+        record_completion();
+        if cell(SCENE_SETTING) == SHUFFLE { shuffle_next() };
+        if alerts && minus(now,cell(FINISHED_AT)) <= 30000 {
+            completion_chime();
+            if cell(NOTIFY) == 1 { show_banner() }
+        };
+        refresh_history()
+    };
+    ended
+}
+
+fn refresh_workspace() -> unit needs { native } {
+    ensure(valid_timer(),"invalid timer state");
+    mount();
+    redraw();
+    refresh_compact();
+    refresh_menus();
+    refresh_settings();
+    if get(cell(GALLERY),"superview") != 0 { refresh_gallery() };
+    sync_audio();
+    save_state();
+    schedule_tick()
+}
+
+fn tick() -> unit needs { native } {
+    if cell(STATUS) == RUNNING {
+        if settle(clock_ms(),true) { refresh_workspace() } else {
+            if cell(TESTING) != 0 || yes(cell(WINDOW),"isVisible") {
+                give(view(CLOCK),"setStringValue:",formatted_time(cell(LEFT)));
+                invalidate(view(CLOCK))
+            };
+            compact_clock();
+            status_time();
+            schedule_tick()
+        }
+    }
+}
+
+fn commit_setting(sender: u64, id: u64, now: u64) -> unit needs { native } {
+    let value = get(sender,"integerValue");
+    if value >= 1 && value < 2147483648 {
+        dispatch_id(id,value,now)
+    };
+    // Also update the active editor when Return commits in-place.
+    let field = setting(id);
+    let n = cell(plus(MINUTES,minus(id,LENGTH)));
+    give(field,"setIntegerValue:",n)
+}
+
+fn act(sender: u64) -> unit needs { native } {
+    let tag = get(sender,"tag");
+    let id = tag % 1000;
+    let now = clock_ms();
+    let ended = settle(now,true);
+    let pop = tag >= POP_ID && tag < MINI_ID;
+    if tag >= GALLERY_ID {
+        gallery_action(minus(tag,GALLERY_ID))
+    } else {
+        if id >= FOCUS && id <= SKIP && !ended {
+            let mode = cell(MODE);
+            dispatch_id(id,0,now);
+            if mode != cell(MODE) && cell(SCENE_SETTING) == SHUFFLE { shuffle_next() }
+        };
+        if id >= LENGTH && id <= CYCLE { commit_setting(sender,id,now) };
+        if id >= SWITCH && id < SWITCH + 4 { dispatch_id(id,0,now) };
+        if id == AUTO_UPDATE { change_updates(get(sender,"state")) };
+        if id >= SOUND_ID && id < SOUND_ID + 4 { set_cell(AMBIENCE,minus(id,SOUND_ID)) };
+        if id >= VOLUME_ID && id < VOLUME_ID + 5 { set_cell(VOLUME,plus(15,times(20,minus(id,VOLUME_ID)))) }
+    };
+    // Commit clock mutations before entering a nested menu or alert event loop.
+    refresh_workspace();
+    if tag < GALLERY_ID {
+        if id == 9 { show_history() };
+        if id == 10 { show_settings() };
+        if id == 11 { raise_main(); task_action(); refresh_menus(); update_accessibility() };
+        if id == 12 { sound_menu(if pop { pop_field(12) } else { view(12) }) };
+        if id == 13 { toggle_mini() };
+        if id == 14 || id == 16 || id == SHOW { raise_main() };
+        if id == 15 {
+            if pop { popup_more() } else { raise_main(); show_gallery(false) }
+        };
+        if id == 17 { show_gallery(true) };
+        if id == CLEAR_HISTORY { clear_history() }
+    }
+}
+
+fn paint(receiver: u64) -> unit needs { native } {
+    if receiver == cell(CANVAS) { draw_scene() } else {
+    if receiver == cell(POP_VIEW) { popup_background() } else {
+    if receiver == cell(MINI_CANVAS) { mini_background() } else {
+    if receiver == cell(GALLERY) { gallery_bg() } else {
+    if receiver == cell(HISTORY_CHART) { draw_history() } else {
+        let tag = get(receiver,"tag");
+        if tag >= GALLERY_ID { gallery_element(receiver,minus(tag,GALLERY_ID)) } else {
+            if tag >= MINI_ID { mini_element(receiver,minus(tag,MINI_ID)) } else {
+                if tag >= POP_ID { popup_element(receiver,minus(tag,POP_ID)) } else { draw_element(receiver,tag) }
+            }
+        }
+    }}}}}
+}
+
+fn cocoa_event(receiver: u64, selector: u64, sender: u64, detail: u64) -> u64 needs { native } {
+    if selector == mac_sel("drawRect:") { paint(receiver) };
+    if selector == mac_sel("mouseEntered:") { set_cell(HOVER,receiver); invalidate(receiver) };
+    if selector == mac_sel("mouseExited:") {
+        if cell(HOVER) == receiver { set_cell(HOVER,0) };
+        invalidate(receiver)
+    };
+    if selector == mac_sel("showPopup:") { toggle_popup() };
+    if selector == mac_sel("onAction:") { act(sender) };
+    if selector == mac_sel("controlTextDidEndEditing:") { act(get(sender,"object")) };
+    if selector == mac_sel("onTick:") { set_cell(TICK,0); tick() };
+    if selector == mac_sel("hideBanner:") { hide_banner() };
+    if selector == mac_sel("wake:") {
+        let elapsed = settle(clock_ms(),true);
+        refresh_workspace();
+        if !elapsed { refresh_history() }
+    };
+    if selector == mac_sel("windowDidBecomeKey:") && get(sender,"object") == cell(WINDOW) { redraw() };
+    if selector == mac_sel("windowDidResize:") { relayout(get(sender,"object")) };
+    if selector == mac_sel("applicationShouldHandleReopen:hasVisibleWindows:") { raise_main() };
+    if selector == mac_sel("applicationWillTerminate:") {
+        let elapsed = settle(clock_ms(),false);
+        save_state();
+        stop_audio()
+    };
+    flag(selector == mac_sel("isFlipped"))
+}
+
+fn observe_wake(center: u64, notification: bytes) -> unit needs { native } {
+    let attached = mac_message(center,mac_sel("addObserver:selector:name:object:"),cell(DELEGATE),
+        mac_sel("wake:"),ns(notification),0,0,0,0,0,0,0,0,0,0,0);
+}
+
+fn begin_app(testing: bool) -> unit needs { native } {
+    set_cell(TESTING,flag(testing));
+    let app = shared("NSApplication","sharedApplication");
+    set_cell(APP,app);
+    give(app,"setActivationPolicy:",flag(testing));
+    load_state();
+    let elapsed = settle(clock_ms(),false);
+    mount();
+    prepare_window();
+    setup_updates();
+    setup_main_menu();
+    setup_popup();
+    setup_mini();
+    setup_gallery();
+    if !testing {
+        setup_status_menu();
+        observe_wake(get(shared("NSWorkspace","sharedWorkspace"),"notificationCenter"),"NSWorkspaceDidWakeNotification");
+        let center = shared("NSNotificationCenter","defaultCenter");
+        observe_wake(center,"NSSystemClockDidChangeNotification");
+        observe_wake(center,"NSCalendarDayChangedNotification");
+        observe_wake(center,"NSSystemTimeZoneDidChangeNotification");
+        give(cell(WINDOW),"setFrameAutosaveName:",ns("Pomodora.Main"))
+    };
+    refresh_workspace()
+}

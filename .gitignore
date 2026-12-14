@@ -1,0 +1,10 @@
+.build/
+dist/
+.DS_Store
+*.dmg
+*.app/
+*.p8
+*.p12
+.env
+.env.*
+__pycache__/

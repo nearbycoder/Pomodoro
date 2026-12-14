@@ -1,0 +1,50 @@
+// AppKit resources. Crude owns 100..202, 1000..6921 and 41000..48999.
+// The Objective-C return registers occupy cells 32..35.
+const APP: u64 = 300;
+const DELEGATE: u64 = 301;
+const WINDOW: u64 = 302;
+const CANVAS: u64 = 303;
+const HOVER: u64 = 308;
+const TICK: u64 = 309;
+const STATUS_ITEM: u64 = 310;
+const MINI_WINDOW: u64 = 311;
+const SETTINGS_WINDOW: u64 = 312;
+const HISTORY_WINDOW: u64 = 313;
+const TASK: u64 = 314;
+const DEFAULTS: u64 = 315;
+const SESSIONS: u64 = 316;
+const AMBIENCE: u64 = 317;
+const VOLUME: u64 = 318;
+const PLAYER: u64 = 319;
+const BELL: u64 = 320;
+const TESTING: u64 = 321;
+const MINI_CANVAS: u64 = 322;
+const BANNER: u64 = 323;
+const REFRESHING: u64 = 324;
+const VIEW: u64 = 400;
+const CONTROL: u64 = 500;
+
+fn view(id: u64) -> u64 needs { native } { cell(plus(VIEW,id)) }
+fn setting(id: u64) -> u64 needs { native } { cell(plus(CONTROL,id)) }
+fn invalidate(v: u64) -> unit needs { native } { give(v,"setNeedsDisplay:",1) }
+fn app_action(control: u64, id: u64) -> unit needs { native } {
+    give(control,"setTag:",id);
+    give(control,"setTarget:",cell(DELEGATE));
+    give(control,"setAction:",mac_sel("onAction:"))
+}
+
+fn is_label(id: u64) -> bool { id == CLOCK || id == ROUND || id == 14 }
+
+// Crude stores names in length-prefixed UTF-8 cells. Bridge each static
+// label once. The changing play/pause title already has a bytes accessor.
+fn control_name(id: u64) -> u64 needs { native } {
+    if id == TOGGLE { ns(toggle_name()) } else {
+        let slot = plus(600,id);
+        if cell(slot) == 0 {
+            let address = plus(semantics_require(UI,id),76);
+            let title = bytes_from_cells(plus(address,1),cell(address));
+            set_cell(slot,keep(ns(title)))
+        };
+        cell(slot)
+    }
+}

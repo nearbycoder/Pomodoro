@@ -1,0 +1,3 @@
+Pomodora brings the Pomodoro timer into your Mac window, menu bar and floating mini timer. Pick from 18 illustrated scenes or shuffle them as you work. Customize your focus and break lengths, listen to gentle rain, waves or brown noise, and review your week in a private local focus log.
+
+Requires Apple silicon and macOS 13 or later. Open Pomodora.dmg, drag Pomodora into Applications and launch it there. Future signed releases install automatically on quit unless you turn updates off in Settings.

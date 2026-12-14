@@ -1,0 +1,120 @@
+// Crude owns the control tree, action routing, ranges and layout. The Cocoa
+// adapter projects these logical bounds onto a square, resizable canvas.
+const UI: u64 = 1000;
+const ROW: u64 = 41000;
+const CLOCK: u64 = 4;
+const ROUND: u64 = 5;
+const RESET: u64 = 6;
+const TOGGLE: u64 = 7;
+const SKIP: u64 = 8;
+const LENGTH: u64 = 20;
+const CYCLE: u64 = 23;
+const SWITCH: u64 = 24;
+
+private fn option_control(id: u64, key: bytes, title: bytes) -> unit needs { native } {
+    semantics_control(UI, id, key, "option", title, if cell(MODE) == id { 1 } else { 0 }, false)
+}
+
+private fn button(id: u64, key: bytes, title: bytes) -> unit needs { native } {
+    semantics_control(UI, id, key, "button", title, 0, false)
+}
+
+private fn choice(id: u64, key: bytes, title: bytes) -> unit needs { native } {
+    semantics_control(UI, id, key, "switch", title, cell(plus(AUTO_BREAK, minus(id, SWITCH))), false)
+}
+
+private fn item(w: u64, h: u64) -> unit needs { native } {
+    flex_item(ROW, w, w, w, 0, 0, h)
+}
+
+private fn row(first: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    let overflow = flex_layout(ROW, x, y, w, h);
+    ensure(overflow == 0, "timer row overflow");
+    for i in range(flex_count(ROW)) {
+        semantics_bounds(UI, plus(first, i), flex_x(ROW, i), flex_y(ROW, i), flex_w(ROW, i), flex_h(ROW, i))
+    }
+}
+
+private fn layout() -> unit needs { native } {
+    flex_row(ROW, 3, 2, flex_center(), flex_stretch());
+    item(92, 36);
+    item(114, 36);
+    item(114, 36);
+    row(FOCUS, 0, 70, 600, 36);
+    semantics_bounds(UI, CLOCK, 24, 115, 552, 130);
+    semantics_bounds(UI, ROUND, 30, 247, 540, 24);
+    flex_row(ROW, 3, 16, flex_center(), flex_center());
+    item(48, 48);
+    item(156, 54);
+    item(48, 48);
+    row(RESET, 0, 296, 600, 54);
+
+    flex_row(ROW, 2, 4, flex_end(), flex_center());
+    item(32, 32);
+    item(32, 32);
+    row(9, 0, 10, 586, 32);
+    semantics_bounds(UI, 11, 16, 545, 404, 38);
+    flex_row(ROW, 2, 6, flex_end(), flex_center());
+    item(38, 38);
+    item(38, 38);
+    row(12, 0, 545, 584, 38);
+    semantics_bounds(UI, 14, 180, 9, 240, 34);
+    semantics_bounds(UI, 15, 458, 545, 38, 38)
+}
+
+fn mount() -> unit needs { native } {
+    semantics_init(UI, 23, 1);
+    option_control(FOCUS, "focus", "Focus");
+    option_control(SHORT, "short", "Short Break");
+    option_control(LONG, "long", "Long Break");
+    semantics_control(UI, CLOCK, "clock", "label", "Time remaining", 0, false);
+    semantics_control(UI, ROUND, "round", "label", "Focus session", 0, false);
+    button(RESET, "reset", "Reset timer");
+    button(TOGGLE, "toggle", toggle_name());
+    button(SKIP, "skip", "Skip to next interval");
+    button(9, "activity", "Focus history");
+    button(10, "settings", "Settings");
+    button(11, "task", "Set a focus task");
+    button(12, "sound", "Ambient sound");
+    button(13, "mini", "Mini timer");
+    semantics_control(UI, 14, "brand", "label", "Pomodora", 0, false);
+
+    button(15, "scenes", "Choose scene");
+    semantics_slider(UI, LENGTH, "focusMinutes", "Focus", 1, 120, 1, cell(MINUTES), false);
+    semantics_slider(UI, LENGTH + 1, "shortMinutes", "Short break", 1, 60, 1, cell(MINUTES + 1), false);
+    semantics_slider(UI, LENGTH + 2, "longMinutes", "Long break", 1, 60, 1, cell(MINUTES + 2), false);
+    semantics_slider(UI, CYCLE, "cycle", "Long break after", 2, 8, 1, cell(INTERVAL), false);
+    choice(SWITCH, "autoBreak", "Start breaks automatically");
+    choice(SWITCH + 1, "autoFocus", "Start focus automatically");
+    choice(SWITCH + 2, "chime", "Play a completion chime");
+    choice(SWITCH + 3, "notify", "Show a completion banner");
+    layout()
+}
+
+private fn apply(id: u64, now: u64) -> unit needs { native } {
+    if id >= FOCUS && id <= LONG && id != cell(MODE) { ready(id) };
+    if id == TOGGLE { toggle_clock(now) };
+    if id == RESET { ready(cell(MODE)) };
+    if id == SKIP { ready(if cell(MODE) == FOCUS { SHORT } else { FOCUS }) };
+    if id >= LENGTH && id <= CYCLE {
+        set_cell(plus(MINUTES, minus(id, LENGTH)), semantics_value(UI, id));
+        if cell(COMPLETED) >= cell(INTERVAL) { set_cell(COMPLETED, 0) };
+        // Preserve the active interval. A reset immediately picks up edits.
+        if cell(STATUS) == READY { ready(cell(MODE)) }
+    };
+    if id >= SWITCH && id < SWITCH + 4 {
+        set_cell(plus(AUTO_BREAK, minus(id, SWITCH)), semantics_value(UI, id))
+    }
+}
+
+fn dispatch_id(target: u64, value: u64, now: u64) -> unit needs { native } {
+    let action = if target >= LENGTH && target <= CYCLE { "set-value" } else { "click" };
+    match semantics_dispatch(UI, 1, target, action, value, true) {
+        ok(id) { apply(id, now) }
+        err(code) { let failure = fault("Crude rejected action", code); }
+    }
+}
+
+fn dispatch(key: bytes, value: u64, now: u64) -> unit needs { native } {
+    dispatch_id(semantics_id(UI, key), value, now)
+}

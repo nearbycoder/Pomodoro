@@ -1,0 +1,53 @@
+// Interface: PomodoraCore nowMilliseconds key numericValue [snapshot...]
+// All arguments are small integers or known control keys. Task text and
+// activity history remain private to the Cocoa process.
+fn number(text: bytes) -> u64 needs { native } {
+    ensure(len(text) > 0 && len(text) <= 16, "invalid integer");
+    fold i in range(len(text)) with n = 0 {
+        let b = byte_or(text, i, 0);
+        ensure(b >= 48 && b <= 57, "invalid digit");
+        plus(times(n, 10), minus(b, 48))
+    }
+}
+
+fn output() -> unit needs { native, stdout } {
+    write("{\"mode\":"); write(cell(MODE));
+    write(",\"status\":"); write(cell(STATUS));
+    write(",\"duration\":"); write(cell(TOTAL));
+    write(",\"remaining\":"); write(cell(LEFT));
+    write(",\"deadline\":"); write(cell(DEADLINE));
+    write(",\"round\":"); write(next_round());
+    write(",\"finished\":"); write(cell(FINISHED));
+    write(",\"finishedAt\":"); write(cell(FINISHED_AT));
+    write(",\"finishedDuration\":"); write(cell(FINISHED_MS));
+    write(",\"snapshot\":[");
+    for i in range(WORDS) {
+        if i != 0 { write(",") };
+        write(cell(plus(BASE, i)))
+    };
+    write("],\"controls\":");
+    semantics_dump(UI);
+    print("}")
+}
+
+fn main() -> unit needs { native, args, stdout } {
+    ensure(argc() == 3 || argc() == 3 + WORDS, "expected now, action, value and optional state");
+    let now = number(arg(0));
+    ensure(now < 1000000000000000, "date out of range");
+    let value = number(arg(2));
+    if argc() == 3 { defaults() } else {
+        for i in range(WORDS) { set_cell(plus(BASE, i), number(arg(plus(i, 3)))) };
+        ensure(valid_timer(), "invalid timer state")
+    };
+    reconcile(now);
+    mount();
+    // A click arriving right on a boundary belongs to the previous interval.
+    // Never accidentally toggle or discard the newly selected one.
+    let key = arg(1);
+    if !equal(key, "refresh") && (cell(FINISHED) == 0 || semantics_id(UI, key) > SKIP) {
+        dispatch(key, value, now);
+        mount()
+    };
+    ensure(valid_timer(), "invalid transition");
+    output()
+}

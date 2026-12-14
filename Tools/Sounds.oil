@@ -1,0 +1,79 @@
+// Deterministic stereo ambience. Run at build time. Each channel has an
+// independent noise source and a shared, slow envelope. All samples use
+// offset binary until conversion to 16-bit signed little-endian PCM.
+const RATE: u64 = 22050;
+const SAMPLES: u64 = 529200;
+const BYTES: u64 = 2116800;
+const BUFFER: u64 = 4096;
+
+fn put16(offset: u64, n: u64) -> unit needs { native } {
+    let lo = packed_set(offset,n & 255);
+    let hi = packed_set(plus(offset,1),(n / 256) & 255);
+}
+fn put32(offset: u64, n: u64) -> unit needs { native } {
+    put16(offset,n);
+    put16(plus(offset,2),n / 65536)
+}
+fn header() -> unit needs { native } {
+    put32(BUFFER,1179011410); // RIFF
+    put32(BUFFER + 4,BYTES + 36);
+    put32(BUFFER + 8,1163280727); // WAVE
+    put32(BUFFER + 12,544501094); // fmt
+    put32(BUFFER + 16,16);
+    put16(BUFFER + 20,1);
+    put16(BUFFER + 22,2);
+    put32(BUFFER + 24,RATE);
+    put32(BUFFER + 28,RATE * 4);
+    put16(BUFFER + 32,4);
+    put16(BUFFER + 34,16);
+    put32(BUFFER + 36,1635017060); // data
+    put32(BUFFER + 40,BYTES)
+}
+fn random_sample(slot: u64) -> u64 needs { native } {
+    let r = wrap_add(wrap_mul(cell(slot),6364136223846793005),1442695040888963407);
+    set_cell(slot,r);
+    r / 281474976710656
+}
+fn lowpass(slot: u64, input: u64, smooth: u64) -> u64 needs { native } {
+    let strength = minimum(4096,smooth);
+    let n = plus(plus(times(input,strength),times(cell(slot),minus(4096,strength))),2048) / 4096;
+    set_cell(slot,n);
+    n
+}
+// Two cycles interleave, meeting at exactly the same height at the seam.
+fn surf(i: u64) -> u64 {
+    let slow = distance(i % 176400,88200) / 1260;
+    let tide = distance(i % 132300,66150) / 2205;
+    let a = plus(slow,tide);
+    plus(22,times(a,a) / 100)
+}
+fn amp(n: u64, gain: u64) -> u64 {
+    let m = minimum(32000,times(distance(n,32768),gain) / 100);
+    if n >= 32768 { m } else { minus(65536,m) & 65535 }
+}
+fn main() -> unit needs { native, stdout, args } {
+    let scene = byte_or(arg(0),0,49);
+    header();
+    set_cell(1,112351);
+    set_cell(2,762497);
+    for j in range(6) { set_cell(plus(3,j),32768) };
+    for i in range(SAMPLES) {
+        let edge = minimum(256,minimum(i,minus(SAMPLES,plus(i,1))));
+        let gain = if scene == 49 { 27 } else { if scene == 50 { surf(i) } else { 190 } };
+        for c in range(2) {
+            let noise = random_sample(plus(1,c));
+            let wind = lowpass(plus(3,c),noise,435);
+            let rain = lowpass(plus(5,c),noise,1770);
+            let brown = lowpass(plus(7,c),wind,85);
+            let signal = if scene == 49 { plus(times(2,rain),wind) / 3 } else {
+                if scene == 50 { plus(times(3,wind),rain) / 4 } else { brown }
+            };
+            let sample = amp(signal,times(gain,edge) / 256);
+            put16(plus(BUFFER + 44,plus(times(i,4),times(c,2))),sample)
+        }
+    };
+    match packed_write(BUFFER,BYTES + 44) {
+        ok(n) { ensure(n == BYTES + 44,"incomplete loop") }
+        err(code) { let failure = fault("cannot write loop",code); }
+    }
+}

@@ -1,0 +1,141 @@
+// A single set of native controls serves both the photo button in the
+// app and the second page of the status item. The gallery is retained while
+// its superview changes. Jump to the current scene on opening.
+const GALLERY_HOST: u64 = 368;
+const PREV_PAGE: u64 = 10;
+const NEXT_PAGE: u64 = 11;
+const DISMISS: u64 = 12;
+const BY_TIMER: u64 = 13;
+const MIX: u64 = 14;
+
+fn tile(index: u64) -> u64 needs { native } { cell(plus(GALLERY_BUTTONS,index)) }
+fn tile_scene(index: u64) -> u64 needs { native } { plus(index,times(cell(GALLERY_PAGE),9)) }
+
+private fn gallery_button(index: u64, title: bytes, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    let button = simple_button(plus(GALLERY_ID,index),ns(title));
+    add_view(cell(GALLERY),button,x,y,w,h);
+    set_cell(plus(GALLERY_BUTTONS,index),button)
+}
+
+fn setup_gallery() -> unit needs { native } {
+    let content = rect(alloc("PomodoraCanvas"),"initWithFrame:",0,0,POP_WIDTH,POP_HEIGHT);
+    set_cell(GALLERY,content);
+    give(content,"setWantsLayer:",1);
+    for i in range(9) {
+        gallery_button(plus(i,1),"Landscape",plus(10,times(i % 3,104)),plus(48,times(i / 3,83)),100,79)
+    };
+    gallery_button(PREV_PAGE,"Previous page",111,9,30,30);
+    gallery_button(NEXT_PAGE,"Next page",187,9,30,30);
+    gallery_button(DISMISS,"Done",254,9,61,30);
+    gallery_button(BY_TIMER,"Match scene to timer mode",14,307,145,37);
+    gallery_button(MIX,"Shuffle scenes without repeating",169,307,145,37);
+    let host = rect(alloc("NSView"),"initWithFrame:",0,0,POP_WIDTH,POP_HEIGHT);
+    set_cell(GALLERY_HOST,host);
+    let pop = make("NSPopover");
+    set_cell(GALLERY_POPOVER,pop);
+    let controller = later(make("NSViewController"));
+    give(controller,"setView:",host);
+    give(pop,"setContentViewController:",controller);
+    point(pop,"setContentSize:",POP_WIDTH,POP_HEIGHT);
+    give(pop,"setBehavior:",1)
+}
+
+fn refresh_gallery() -> unit needs { native } {
+    invalidate(cell(GALLERY));
+    for i in range(14) {
+        let index = plus(i,1);
+        let button = tile(index);
+        if index <= 9 {
+            let art = tile_scene(index);
+            let name = ns(scene_title(art));
+            give(button,"setToolTip:",name);
+            give(button,"setAccessibilityLabel:",name);
+            give(button,"setAccessibilityValue:",integer(flag(cell(SCENE_SETTING) == art)))
+        };
+        invalidate(button)
+    };
+    give(tile(MIX),"setAccessibilityValue:",integer(flag(cell(SCENE_SETTING) == SHUFFLE)));
+    give(tile(BY_TIMER),"setAccessibilityValue:",integer(flag(cell(SCENE_SETTING) == 0)))
+}
+
+fn hide_gallery() -> unit needs { native } {
+    tell(cell(GALLERY_POPOVER),"close");
+    tell(cell(GALLERY),"removeFromSuperview");
+    set_cell(HOVER,0)
+}
+
+fn show_gallery(compact: bool) -> unit needs { native } {
+    hide_gallery();
+    set_cell(GALLERY_PAGE,minus(scene_id(),1) / 9);
+    add_view(cell(if compact { POP_VIEW } else { GALLERY_HOST }),cell(GALLERY),0,0,POP_WIDTH,POP_HEIGHT);
+    refresh_gallery();
+    if !compact {
+        let anchor = view(15);
+        tell(anchor,"bounds");
+        let shown = mac_message(cell(GALLERY_POPOVER),mac_sel("showRelativeToRect:ofView:preferredEdge:"),
+            anchor,1,0,0,0,0,cell(32),cell(33),cell(34),cell(35),0,0,0,0);
+    }
+}
+
+fn gallery_action(index: u64) -> unit needs { native } {
+    if index == PREV_PAGE || index == NEXT_PAGE {
+        set_cell(GALLERY_PAGE,minus(1,cell(GALLERY_PAGE)));
+        refresh_gallery()
+    } else {
+        if index != DISMISS {
+            if index == MIX { shuffle_next() };
+            let choice = if index == BY_TIMER { 0 } else { if index == MIX { SHUFFLE } else { tile_scene(index) } };
+            set_cell(SCENE_SETTING,choice)
+        };
+        hide_gallery()
+    }
+}
+
+fn gallery_bg() -> unit needs { native } {
+    pill(0,0,POP_WIDTH,POP_HEIGHT,0,rgba(255,249,239,100));
+    draw_text(ns("Scenes"),17,24,94,text_attrs(rounded_font(18,40,false),shade(),2),1);
+    centered(if cell(GALLERY_PAGE) == 0 { ns("1 / 2") } else { ns("2 / 2") },141,24,46,12,28,shade());
+    let mode = cell(SCENE_SETTING);
+    let hint = if mode == SHUFFLE { "A new scene for each interval" } else {
+        if mode == 0 { "The scene follows your timer mode" } else { "Your scene stays through breaks" }
+    };
+    centered(ns(hint),0,361,POP_WIDTH,12,13,tint(shade(),74))
+}
+
+fn gallery_element(o: u64, index: u64) -> unit needs { native } {
+    let hover = cell(HOVER) == o || yes(o,"isHighlighted");
+    let tomato = rgba(190,52,32,100);
+    if index >= 1 && index <= 9 {
+        let art = tile_scene(index);
+        let active = scene_id() == art;
+        if hover { pill(0,0,100,79,12,tint(shade(),7)) };
+        let path = rounded_path(4,3,92,53,9);
+        tell(mac_class("NSGraphicsContext"),"saveGraphicsState");
+        tell(path,"addClip");
+        let image = rect(thumb(art),"drawInRect:",4,negative(35),92,92);
+        tell(mac_class("NSGraphicsContext"),"restoreGraphicsState");
+        if active {
+            stroke_path(path,white(),25);
+            stroke_path(rounded_path(3,2,94,55,10),tomato,21);
+            oval(73,7,19,19,tomato);
+            icon("checkmark",82,16,10,44,white())
+        } else { stroke_path(path,tint(shade(),13),9) };
+        centered(ns(scene_title(art)),0,67,100,11,if active { 35 } else { 20 },if active { tomato } else { shade() })
+    };
+    if index == PREV_PAGE || index == NEXT_PAGE {
+        if hover { oval(0,0,30,30,tint(shade(),8)) };
+        icon(if index == PREV_PAGE { "chevron.left" } else { "chevron.right" },15,15,12,32,shade())
+    };
+    if index == DISMISS {
+        pill(0,1,61,28,14,tint(tomato,if hover { 19 } else { 10 }));
+        centered(ns("Done"),0,15,61,13,33,tomato)
+    };
+    if index == BY_TIMER || index == MIX {
+        let mix = index == MIX;
+        let selected = cell(SCENE_SETTING) == (if mix { SHUFFLE } else { 0 });
+        let fg = if selected { white() } else { shade() };
+        pill(0,0,145,37,18,if selected { tomato } else { tint(shade(),if hover { 14 } else { 7 }) });
+        icon(if mix { "shuffle" } else { "timer" },31,18,15,29,fg);
+        centered(ns(if mix { "Shuffle" } else { "By timer" }),43,18,77,13,30,fg)
+    }
+}

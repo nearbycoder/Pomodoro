@@ -1,0 +1,24 @@
+// Export the native controls, text and artwork for the static website. This
+// accessory build never reads or modifies the user's preferences or history.
+fn capture_scene(root: u64, prefix: bytes, index: u64, folder: u64) -> unit needs { native } {
+    let key = append(prepend(prefix,two_digits(index)),".png");
+    snapshot(root,one(folder,"stringByAppendingPathComponent:",key))
+}
+fn main() -> unit needs { native, args } {
+    let pool = make("NSAutoreleasePool");
+    begin_app(true);
+    tell(cell(APP),"finishLaunching");
+    let folder = ns(arg(0));
+    for i in range(SCENES) {
+        let nested = make("NSAutoreleasePool");
+        let index = plus(i,1);
+        set_cell(SCENE_SETTING,index);
+        redraw();
+        refresh_compact();
+        capture_scene(cell(CANVAS),"desk-",index,folder);
+        capture_scene(cell(POP_VIEW),"menu-",index,folder);
+        capture_scene(cell(MINI_CANVAS),"mini-",index,folder);
+        tell(nested,"drain")
+    };
+    tell(pool,"drain")
+}

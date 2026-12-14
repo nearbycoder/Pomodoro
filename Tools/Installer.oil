@@ -1,0 +1,50 @@
+// Artwork printed underneath Finder's real, draggable app and Applications
+// shortcut. Resolution-independent type and paths are drawn in AppKit.
+fn paint_installer() -> unit needs { native } {
+    let image = rect(landscape(),"drawInRect:",0,negative(153),660,660);
+    let cream = rgba(255,239,205,90);
+    let paper = later(two(alloc("NSGradient"),"initWithStartingColor:endingColor:",cream,tint(cream,0)));
+    let glow = mac_message(paper,mac_sel("drawInRect:angle:"),0,0,0,0,0,0,0,0,fp(660),fp(347),fp(90),0,0,0);
+    let dark = rgba(64,31,24,100);
+    draw_text(ns("Install Pomodora"),0,47,660,text_attrs(rounded_font(34,41,false),dark,8),0);
+    centered(ns("Drag Pomodora to the Applications folder."),0,84,660,16,18,tint(dark,86));
+    for i in range(2) {
+        let x = plus(94,times(i,304));
+        let tile = rounded_path(x,118,168,164,36);
+        fill_path(tile,rgba(255,244,213,43));
+        stroke_path(tile,tint(white(),48),12)
+    };
+    let arrow = rgba(171,52,27,100);
+    let path = shared("NSBezierPath","bezierPath");
+    point(path,"moveToPoint:",296,187);
+    point(path,"lineToPoint:",364,187);
+    point(path,"moveToPoint:",346,169);
+    point(path,"lineToPoint:",364,187);
+    point(path,"lineToPoint:",346,205);
+    give(path,"setLineCapStyle:",1);
+    give(path,"setLineJoinStyle:",1);
+    stroke_path(path,arrow,65)
+}
+
+fn cocoa_event(receiver: u64, selector: u64, sender: u64, detail: u64) -> u64 needs { native } {
+    if selector == mac_sel("drawRect:") { paint_installer() };
+    flag(selector == mac_sel("isFlipped"))
+}
+
+fn main() -> unit needs { native, args } {
+    let pool = make("NSAutoreleasePool");
+    let app = shared("NSApplication","sharedApplication");
+    give(app,"setActivationPolicy:",1);
+    let cls = subclass("NSView","PomodoraBackdrop");
+    bind_method(cls,"isFlipped","B@:");
+    bind_method(cls,"drawRect:","v@:{CGRect={CGPoint=dd}{CGSize=dd}}");
+    mac_register(cls);
+    set_cell(SCENE_SETTING,1);
+    let win = mac_message(alloc("NSWindow"),mac_sel("initWithContentRect:styleMask:backing:defer:"),
+        0,2,0,0,0,0,0,0,fp(1320),fp(924),0,0,0,0);
+    let canvas = rect(alloc("PomodoraBackdrop"),"initWithFrame:",0,0,1320,924);
+    give(win,"setContentView:",canvas);
+    point(canvas,"setBoundsSize:",660,462);
+    snapshot(canvas,ns(arg(0)));
+    tell(pool,"drain")
+}

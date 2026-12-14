@@ -1,0 +1,50 @@
+fn main() -> unit needs { native, args, stdout } {
+    let pool = make("NSAutoreleasePool");
+    begin_app(true);
+    tell(cell(APP),"finishLaunching");
+    for i in range(3) {
+        ready(plus(i,1));
+        mount();
+        redraw();
+        tell(cell(WINDOW),"display");
+        snapshot(cell(CANVAS),ns(arg(i)))
+    };
+    ready(FOCUS);
+    mount(); redraw();
+    let win = cell(WINDOW);
+    let root = get(cell(CANVAS),"superview");
+    give(win,"orderBack:",0);
+    tell(win,"display");
+    for i in range(3) {
+        let lamp = one(win,"standardWindowButton:",i);
+        let p = get(lamp,"superview");
+        tell(lamp,"frame");
+        let r = mac_message(cell(CANVAS),mac_sel("convertRect:fromView:"),p,0,0,0,0,0,cell(32),cell(33),cell(34),cell(35),0,0,0,0);
+        write("lamp "); write(i); write(" = ");
+        for j in range(4) { write(mac_int(cell(32 + j),1)); write(" ") };
+        print(flag(yes(lamp,"isEnabled")))
+    };
+    for i in range(2) {
+        let control = view(plus(9,i));
+        let pt = mac_message(root,mac_sel("convertPoint:fromView:"),control,0,0,0,0,0,fp(16),fp(16),0,0,0,0,0,0);
+        let hit = fpair(root,"hitTest:",cell(32),cell(33));
+        write("hit header "); print(flag(hit == control))
+    };
+    snapshot(root,ns(arg(3)));
+    give(win,"orderOut:",0);
+    refresh_compact();
+    snapshot(cell(POP_VIEW),ns(arg(4)));
+    snapshot(cell(MINI_CANVAS),ns(arg(5)));
+    show_gallery(true);
+    snapshot(cell(POP_VIEW),ns(arg(6)));
+    gallery_action(NEXT_PAGE);
+    snapshot(cell(POP_VIEW),ns(arg(7)));
+    hide_gallery();
+    build_settings(); refresh_settings();
+    snapshot(get(cell(SETTINGS_WINDOW),"contentView"),ns(arg(8)));
+    set_cell(HISTORY_WINDOW,create_window("NSWindow","Focus History",420,502,3));
+    refresh_history();
+    snapshot(get(cell(HISTORY_WINDOW),"contentView"),ns(arg(9)));
+    print("Pomodora preview complete");
+    tell(pool,"drain")
+}

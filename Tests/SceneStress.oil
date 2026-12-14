@@ -1,0 +1,32 @@
+// Force the same visible canvas and controls through ten complete rounds
+// of all 18 scenes. Allow the compositor to release transient surfaces at
+// the end of each lap, then notify the external sampler via stdout.
+fn spin(ms: u64) -> unit needs { native } {
+    let until = scalar(mac_class("NSDate"),"dateWithTimeIntervalSinceNow:",mac_float(ms,1000));
+    give(shared("NSRunLoop","mainRunLoop"),"runUntilDate:",until)
+}
+fn main() -> unit needs { native, stdout } {
+    let pool = make("NSAutoreleasePool");
+    begin_app(true);
+    tell(cell(APP),"finishLaunching");
+    give(cell(WINDOW),"orderBack:",0);
+    spin(2500);
+    print(0);
+    for lap in range(10) {
+        for j in range(SCENES) {
+            let frame_pool = make("NSAutoreleasePool");
+            let id = plus(plus(j,1) % SCENES,1);
+            set_cell(GALLERY_PAGE,minus(id,1) / 9);
+            act(tile(plus(minus(id,1) % 9,1)));
+            tell(cell(WINDOW),"display");
+            tell(cell(CANVAS),"display");
+            spin(120);
+            ensure(cell(CURRENT_ID) == id,"scene did not draw");
+            tell(frame_pool,"drain")
+        };
+        spin(2500);
+        print(times(plus(lap,1),SCENES))
+    };
+    spin(200);
+    tell(pool,"drain")
+}

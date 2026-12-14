@@ -1,0 +1,86 @@
+// Project-local addition to Oil 0.4.1's Apple silicon target. As in Oil's
+// own Darwin runtime, code() is a stream of little-endian ARM64 words.
+// Limit imports to these six public Objective-C runtime functions. Actual
+// AppKit classes, views, actions and drawing live in Sources/Mac/*.oil.
+//
+// The compiler's Darwin literal relocation arrays end at cell 2229999.
+// Reserve 2230000..2230040 for our object relocations and callback.
+const MAC_RELOCS: u64 = 2230000;
+const MAC_CALLBACK: u64 = 2230040;
+
+fn mac_reloc(site: u64, symbol: u64, kind: u64) -> unit needs { native, args, stdout } {
+    let count = cell(MAC_RELOCS);
+    must(count < 16, "too many Mac relocations");
+    put(MAC_RELOCS + 1, mul(count, 2), sub(site, 1024));
+    put(MAC_RELOCS + 2, mul(count, 2), symbol | mul(kind, 16777216));
+    inc(MAC_RELOCS)
+}
+
+fn mac_workspace() -> unit needs { native, args, stdout } {
+    // ADRP x24, _oil_memory@PAGE ; ADD x24, x24, _oil_memory@PAGEOFF
+    mac_reloc(pc(), 0, 61);
+    code("18000090");
+    mac_reloc(pc(), 0, 76);
+    code("18030091")
+}
+
+fn mac_import(id: u64, name: bytes, params: u64, argcnt: u64, ret: u64) -> unit needs { native, args, stdout } {
+    let d = fnbase(cell(6));
+    let n = builtin_type(name, params, ret, 1, pc());
+    // The stock builtin helper only infers arities up to three.
+    put(d, 5, argcnt);
+    // Oil passes consecutive arguments in 16-byte stack slots, last on
+    // top. The Darwin PCS uses separate integer and CGFloat register banks.
+    for i in range(argcnt) {
+        let load = if i < 8 { 4181722080 } else { 4248830944 };
+        word(add(add(load, i % 8), mul(sub(sub(argcnt, 1), i), 2048)))
+    };
+    if id == 4 {
+        // Preserve LR across objc_msgSend. Save NSRect / NSSize / CGFloat
+        // returns from d0..d3 in cells 32..35. x0 holds object or integer.
+        code("fd7bbfa9fd030091");
+        mac_reloc(pc(), id, 45);
+        code("000000940007106d020f116dfd7bc1a8c0035fd6")
+    } else {
+        mac_reloc(pc(), id, 45);
+        code("00000014") // tail call
+    }
+}
+
+fn mac_runtime() -> unit needs { native, args, stdout } {
+    mac_import(2, "mac_class", 3, 1, 1);
+    mac_import(3, "mac_sel", 3, 1, 1);
+    mac_import(4, "mac_message", 1111111111111111, 16, 1);
+    mac_import(5, "mac_subclass", 131, 3, 1);
+    mac_import(6, "mac_register", 1, 1, 4);
+    mac_import(7, "mac_method", 1113, 4, 1);
+
+    // Borrow a NUL-terminated literal for the duration of an NSString call.
+    builtin("mac_utf8", 3, 1, 1, "", "");
+    // Convert a fixed-point numerator/denominator to raw CGFloat bits.
+    builtin("mac_float", 11, 1, 1, "", "0000629e2100639e0018611e0000669e");
+    // NSSound uses a single precision volume parameter.
+    builtin("mac_single", 11, 1, 1, "", "0000629e2100639e0018611e0040621e0000261e");
+    // Convert the bits back to a rounded, scaled integer.
+    builtin("mac_int", 11, 1, 1, "", "0000679e2100639e0008611e0000609e");
+
+    let count = builtin_type("mac_implementation", 0, 1, 1, pc());
+    code("40000010c0035fd6"); // ADR x0, +8 ; RET
+    // IMP(self, _cmd, sender, detail) -> u64. AppKit calls this on its
+    // main thread. Establish an independent Oil frame on every re-entry.
+    code("fd7bbfa9fd030091fb73bfa9f96bbfa9f763bfa9f55bbfa9fc030091170080d2");
+    mac_workspace();
+    code("e00f1ff8e10f1ff8e20f1ff8e30f1ff8");
+    set(MAC_CALLBACK, branch(true));
+    code("ff030191f55bc1a8f763c1a8f96bc1a8fb73c1a8fd7bc1a8c0035fd6")
+}
+
+fn mac_resolve() -> unit needs { native, args, stdout } {
+    let event = fold i in range(cell(6)) with d = 0 {
+        let p = fnbase(i);
+        if is_at(cell(p), "cocoa_event") { p } else { d }
+    };
+    must(event != 0 && getn(event, 2) == 1111 && getn(event, 3) == 1,
+        "expected cocoa_event(u64, u64, u64, u64) -> u64");
+    link(cell(MAC_CALLBACK), getn(event, 1), true)
+}

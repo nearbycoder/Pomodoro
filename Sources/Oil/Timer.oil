@@ -1,0 +1,138 @@
+// The whole timer is a deterministic reducer. The Mac host supplies wall time
+// (milliseconds since 1970) and stores the returned versioned snapshot as-is.
+const BASE: u64 = 100;
+const MODE: u64 = 101;
+const STATUS: u64 = 102;
+const TOTAL: u64 = 103;
+const LEFT: u64 = 104;
+const DEADLINE: u64 = 105;
+const COMPLETED: u64 = 106;
+const MINUTES: u64 = 107;
+const INTERVAL: u64 = 110;
+const AUTO_BREAK: u64 = 111;
+const AUTO_FOCUS: u64 = 112;
+const CHIME: u64 = 113;
+const NOTIFY: u64 = 114;
+const WORDS: u64 = 15;
+
+const FOCUS: u64 = 1;
+const SHORT: u64 = 2;
+const LONG: u64 = 3;
+const READY: u64 = 0;
+const RUNNING: u64 = 1;
+const PAUSED: u64 = 2;
+const FINISHED: u64 = 200;
+const FINISHED_AT: u64 = 201;
+const FINISHED_MS: u64 = 202;
+
+fn configured_time() -> u64 needs { native } {
+    times(cell(plus(MINUTES, minus(cell(MODE), FOCUS))), 60000)
+}
+
+fn ready(mode: u64) -> unit needs { native } {
+    set_cell(MODE, mode);
+    set_cell(STATUS, READY);
+    set_cell(TOTAL, configured_time());
+    set_cell(LEFT, cell(TOTAL));
+    set_cell(DEADLINE, 0)
+}
+
+fn defaults() -> unit needs { native } {
+    set_cell(BASE, 1);
+    set_cell(COMPLETED, 0);
+    set_cell(MINUTES, 25);
+    set_cell(MINUTES + 1, 5);
+    set_cell(MINUTES + 2, 15);
+    set_cell(INTERVAL, 4);
+    set_cell(AUTO_BREAK, 0);
+    set_cell(AUTO_FOCUS, 0);
+    set_cell(CHIME, 1);
+    set_cell(NOTIFY, 0);
+    ready(FOCUS)
+}
+
+fn valid_timer() -> bool needs { native } {
+    let times_ok = fold index in range(3) with valid = true {
+        let n = cell(plus(MINUTES, index));
+        valid && n >= 1 && n <= (if index == 0 { 120 } else { 60 })
+    };
+    let switches_ok = fold index in range(4) with valid = true {
+        valid && cell(plus(AUTO_BREAK, index)) <= 1
+    };
+    cell(BASE) == 1 && cell(MODE) >= FOCUS && cell(MODE) <= LONG &&
+        cell(STATUS) <= PAUSED && cell(TOTAL) >= 60000 && cell(TOTAL) <= 7200000 &&
+        cell(TOTAL) % 60000 == 0 && cell(LEFT) > 0 && cell(LEFT) <= cell(TOTAL) &&
+        ((cell(STATUS) == RUNNING) == (cell(DEADLINE) != 0)) &&
+        cell(INTERVAL) >= 2 && cell(INTERVAL) <= 8 && cell(COMPLETED) < cell(INTERVAL) &&
+        times_ok && switches_ok &&
+        (cell(STATUS) != READY || (cell(LEFT) == cell(TOTAL) && cell(TOTAL) == configured_time()))
+}
+
+fn start(now: u64) -> unit needs { native } {
+    set_cell(DEADLINE, plus(now, cell(LEFT)));
+    set_cell(STATUS, RUNNING)
+}
+
+fn toggle_clock(now: u64) -> unit needs { native } {
+    if cell(STATUS) == RUNNING {
+        set_cell(STATUS, PAUSED);
+        set_cell(DEADLINE, 0)
+    } else { start(now) }
+}
+
+// Only a natural completion grants a session. Breaks and skipped intervals
+// do not erase the partial cycle. Wrapping grants exactly one long break.
+fn complete(now: u64) -> unit needs { native } {
+    let was_focus = cell(MODE) == FOCUS;
+    let end = cell(DEADLINE);
+    set_cell(FINISHED, cell(MODE));
+    set_cell(FINISHED_AT, end);
+    set_cell(FINISHED_MS, cell(TOTAL));
+    if was_focus {
+        let count = plus(cell(COMPLETED), 1);
+        let wrapped = count >= cell(INTERVAL);
+        set_cell(COMPLETED, if wrapped { 0 } else { count });
+        ready(if wrapped { LONG } else { SHORT })
+    } else {
+        ready(FOCUS)
+    };
+    // A late wake or an old saved deadline can finish one interval, never
+    // manufacture a string of unattended focus sessions while the Mac slept.
+    let auto = cell(if was_focus { AUTO_BREAK } else { AUTO_FOCUS });
+    if auto == 1 && minus(now, end) <= 5000 { start(now) }
+}
+
+fn reconcile(now: u64) -> unit needs { native } {
+    set_cell(FINISHED, 0);
+    set_cell(FINISHED_AT, 0);
+    set_cell(FINISHED_MS, 0);
+    if cell(STATUS) == RUNNING {
+        if now >= cell(DEADLINE) { complete(now) } else {
+            // Bound the remaining time if the user winds the wall clock back.
+            let remaining = minimum(cell(LEFT), minus(cell(DEADLINE), now));
+            set_cell(LEFT, remaining);
+            set_cell(DEADLINE, plus(now, remaining))
+        }
+    }
+}
+
+fn next_round() -> u64 needs { native } { plus(cell(COMPLETED), 1) }
+
+fn toggle_name() -> bytes needs { native } {
+    if cell(STATUS) == RUNNING { "Pause" } else {
+        if cell(STATUS) == PAUSED { "Resume" } else { "Start" }
+    }
+}
+
+// Keep the last displayed second visible until the deadline. The timer
+// fires one millisecond past a boundary to tolerate clock quantization.
+fn seconds_left(ms: u64) -> u64 { plus(ms,999) / 1000 }
+fn until_tick(ms: u64) -> u64 { if ms == 0 { 1 } else { plus(minus(ms,1) % 1000,2) } }
+fn test_display_ceiling() -> bool {
+    seconds_left(0) == 0 && seconds_left(1) == 1 && seconds_left(1000) == 1 &&
+    seconds_left(1001) == 2 && seconds_left(7199999) == 7200
+}
+fn test_second_boundary() -> bool {
+    until_tick(0) == 1 && until_tick(1) == 2 && until_tick(1500000) == 1001 &&
+    until_tick(121492) == 493 && until_tick(1001) == 2
+}

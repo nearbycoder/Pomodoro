@@ -1,0 +1,123 @@
+// Cocoa interoperability for Oil's Apple silicon target. Object references
+// are opaque handles. All sends, drawing and state changes run on the main
+// thread. get/make return autoreleased/owned objects respectively.
+fn get(o: u64, s: bytes) -> u64 needs { native } {
+    mac_message(o, mac_sel(s), 0,0,0,0,0,0, 0,0,0,0,0,0,0,0)
+}
+
+fn one(o: u64, s: bytes, a: u64) -> u64 needs { native } {
+    mac_message(o, mac_sel(s), a,0,0,0,0,0, 0,0,0,0,0,0,0,0)
+}
+
+fn two(o: u64, s: bytes, a: u64, b: u64) -> u64 needs { native } {
+    mac_message(o, mac_sel(s), a,b,0,0,0,0, 0,0,0,0,0,0,0,0)
+}
+
+fn three(o: u64, s: bytes, a: u64, b: u64, c: u64) -> u64 needs { native } {
+    mac_message(o, mac_sel(s), a,b,c,0,0,0, 0,0,0,0,0,0,0,0)
+}
+
+fn tell(o: u64, s: bytes) -> unit needs { native } { let ignored = get(o,s); }
+fn give(o: u64, s: bytes, a: u64) -> unit needs { native } { let ignored = one(o,s,a); }
+fn give2(o: u64, s: bytes, a: u64, b: u64) -> unit needs { native } { let ignored = two(o,s,a,b); }
+fn flag(b: bool) -> u64 { if b { 1 } else { 0 } }
+fn yes(o: u64, s: bytes) -> bool needs { native } { (get(o,s) & 255) != 0 }
+fn shared(type: bytes, selector: bytes) -> u64 needs { native } { get(mac_class(type), selector) }
+fn alloc(type: bytes) -> u64 needs { native } { shared(type, "alloc") }
+fn make(type: bytes) -> u64 needs { native } { shared(type, "new") }
+fn later(o: u64) -> u64 needs { native } { get(o, "autorelease") }
+fn keep(o: u64) -> u64 needs { native } { get(o, "retain") }
+fn release(o: u64) -> unit needs { native } { tell(o, "release") }
+fn ns(s: bytes) -> u64 needs { native } {
+    one(mac_class("NSString"), "stringWithUTF8String:", mac_utf8(s))
+}
+
+fn integer(n: u64) -> u64 needs { native } { one(mac_class("NSNumber"), "numberWithUnsignedLongLong:", n) }
+fn decimal(n: u64) -> u64 needs { native } { get(integer(n), "stringValue") }
+fn join(a: u64, b: u64) -> u64 needs { native } { one(a, "stringByAppendingString:", b) }
+fn append(a: u64, b: bytes) -> u64 needs { native } { join(a, ns(b)) }
+fn prepend(a: bytes, b: u64) -> u64 needs { native } { join(ns(a), b) }
+fn dictionary() -> u64 needs { native } { shared("NSMutableDictionary", "dictionary") }
+fn insert(o: u64, key: bytes, value: u64) -> unit needs { native } { give2(o,"setObject:forKey:",value,ns(key)) }
+fn lookup(o: u64, key: bytes) -> u64 needs { native } { one(o,"objectForKey:",ns(key)) }
+fn array() -> u64 needs { native } { shared("NSMutableArray", "array") }
+fn at(o: u64, i: u64) -> u64 needs { native } { one(o,"objectAtIndex:",i) }
+fn negative(n: u64) -> u64 { wrap_sub(0,n) }
+fn fp(n: u64) -> u64 needs { native } { mac_float(n,1) }
+
+fn scalar(o: u64, s: bytes, d: u64) -> u64 needs { native } {
+    mac_message(o,mac_sel(s), 0,0,0,0,0,0, d,0,0,0,0,0,0,0)
+}
+
+fn fpair(o: u64, s: bytes, f: u64, g: u64) -> u64 needs { native } {
+    mac_message(o,mac_sel(s), 0,0,0,0,0,0, f,g,0,0,0,0,0,0)
+}
+
+fn point(o: u64, s: bytes, x: u64, y: u64) -> unit needs { native } {
+    let ignored = fpair(o,s,fp(x),fp(y));
+}
+
+fn rect(o: u64, s: bytes, x: u64, y: u64, w: u64, h: u64) -> u64 needs { native } {
+    mac_message(o, mac_sel(s), 0,0,0,0,0,0, fp(x),fp(y),fp(w),fp(h),0,0,0,0)
+}
+
+fn frame(o: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    let ignored = rect(o,"setFrame:",x,y,w,h);
+}
+
+fn add_view(parent: u64, view: u64, x: u64, y: u64, w: u64, h: u64) -> unit needs { native } {
+    frame(view,x,y,w,h);
+    give(parent,"addSubview:",view)
+}
+
+fn bind_method(cls: u64, name: bytes, signature: bytes) -> unit needs { native } {
+    let ok_method = mac_method(cls,mac_sel(name),mac_implementation(),signature);
+    ensure((ok_method & 255) == 1, "cannot register Cocoa method")
+}
+
+fn subclass(parent: bytes, name: bytes) -> u64 needs { native } {
+    let cls = mac_subclass(mac_class(parent), name, 0);
+    ensure(cls != 0, "cannot register Cocoa class");
+    cls
+}
+
+fn clock_ms() -> u64 needs { native } {
+    let ignored = get(shared("NSDate","date"), "timeIntervalSince1970");
+    mac_int(cell(32),1000)
+}
+
+fn date_ms(t: u64) -> u64 needs { native } {
+    scalar(mac_class("NSDate"),"dateWithTimeIntervalSince1970:", mac_float(t,1000))
+}
+
+fn resource(file: bytes) -> u64 needs { native } {
+    one(get(shared("NSBundle","mainBundle"),"resourcePath"),"stringByAppendingPathComponent:",ns(file))
+}
+
+fn two_digits(n: u64) -> u64 needs { native } {
+    if n < 10 { prepend("0", decimal(n)) } else { decimal(n) }
+}
+
+fn formatted_time(ms: u64) -> u64 needs { native } {
+    let seconds = seconds_left(ms);
+    join(append(two_digits(seconds / 60), ":"),two_digits(seconds % 60))
+}
+
+fn phase_title(mode: u64) -> bytes {
+    if mode == FOCUS { "Focus" } else { if mode == SHORT { "Short Break" } else { "Long Break" } }
+}
+
+// A debug build can ask AppKit to capture just Pomodora's own view.
+fn snapshot(view: u64, file: u64) -> unit needs { native } {
+    tell(view,"displayIfNeeded");
+    tell(view,"bounds");
+    let x = cell(32);
+    let y = cell(33);
+    let w = cell(34);
+    let h = cell(35);
+    let rep = mac_message(view,mac_sel("bitmapImageRepForCachingDisplayInRect:"),0,0,0,0,0,0,x,y,w,h,0,0,0,0);
+    ensure(rep != 0, "no bitmap");
+    let draw = mac_message(view,mac_sel("cacheDisplayInRect:toBitmapImageRep:"),rep,0,0,0,0,0,x,y,w,h,0,0,0,0);
+    let png = two(rep,"representationUsingType:properties:",4,dictionary());
+    ensure((two(png,"writeToFile:atomically:",file,1) & 255) != 0, "snapshot write failed")
+}

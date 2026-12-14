@@ -1,0 +1,29 @@
+// Sparkle owns the schedule, download, signature verification, installation,
+// and relaunch. Suppress all network activity in the native test harness.
+const UPDATES: u64 = 369;
+const AUTO_UPDATE: u64 = 28;
+
+fn setup_updates() -> unit needs { native } {
+    if cell(TESTING) == 0 {
+        let controller = three(alloc("SPUStandardUpdaterController"),
+            "initWithStartingUpdater:updaterDelegate:userDriverDelegate:",1,0,0);
+        ensure(controller != 0, "missing Sparkle");
+        set_cell(UPDATES,controller)
+    }
+}
+
+fn updates_entry(parent: u64) -> unit needs { native } {
+    let item = menu_entry(parent,ns("Check for Updates…"),mac_sel("checkForUpdates:"),"");
+    give(item,"setTarget:",cell(UPDATES))
+}
+
+fn automatic_updates() -> bool needs { native } {
+    let updater = get(cell(UPDATES),"updater");
+    updater == 0 || (yes(updater,"automaticallyChecksForUpdates") && yes(updater,"automaticallyDownloadsUpdates"))
+}
+
+fn change_updates(value: u64) -> unit needs { native } {
+    let updater = get(cell(UPDATES),"updater");
+    give(updater,"setAutomaticallyChecksForUpdates:",value);
+    give(updater,"setAutomaticallyDownloadsUpdates:",value)
+}

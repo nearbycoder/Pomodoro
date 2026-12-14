@@ -1,0 +1,68 @@
+const SOUND_ID: u64 = 120;
+const VOLUME_ID: u64 = 125;
+const PLAYING: u64 = 370;
+
+fn sound_file(id: u64) -> bytes {
+    if id == 1 { "Rain.wav" } else { if id == 2 { "Surf.wav" } else { "Brown.wav" } }
+}
+fn sound_title(id: u64) -> bytes {
+    if id == 0 { "Off" } else { if id == 1 { "Gentle Rain" } else {
+        if id == 2 { "Ocean Waves" } else { "Brown Noise" }
+    } }
+}
+fn sound_menu(anchor: u64) -> unit needs { native } {
+    let list = menu("Ambient Sound");
+    let label = menu_entry(list,ns("Play during timer"),0,"");
+    for i in range(4) {
+        let item = action_entry(list,ns(sound_title(i)),plus(SOUND_ID,i),"");
+        give(item,"setState:",flag(i == cell(AMBIENCE)))
+    };
+    separator(list);
+    let levels = submenu(list,"Volume");
+    for i in range(5) {
+        let volume = plus(15,times(i,20));
+        let item = action_entry(levels,append(decimal(volume),"%"),plus(VOLUME_ID,i),"");
+        give(item,"setState:",flag(cell(VOLUME) == volume))
+    };
+    separator(list);
+    let chime = action_entry(list,ns("Completion Chime"),SWITCH + 2,"");
+    give(chime,"setState:",cell(CHIME));
+    let visible = mac_message(list,mac_sel("popUpMenuPositioningItem:atLocation:inView:"),
+        0,anchor,0,0,0,0,0,fp(32),0,0,0,0,0,0);
+}
+
+fn stop_audio() -> unit needs { native } {
+    tell(cell(PLAYER),"stop");
+    release(cell(PLAYER));
+    set_cell(PLAYER,0);
+    set_cell(PLAYING,0)
+}
+
+fn sync_audio() -> unit needs { native } {
+    let requested = if cell(STATUS) == RUNNING { cell(AMBIENCE) } else { 0 };
+    if requested != cell(PLAYING) {
+        stop_audio();
+        if requested != 0 {
+            let player = two(alloc("NSSound"),"initWithContentsOfFile:byReference:",resource(sound_file(requested)),0);
+            if player != 0 {
+                set_cell(PLAYER,player);
+                set_cell(PLAYING,requested);
+                give(player,"setLoops:",1)
+            }
+        }
+    };
+    if cell(PLAYER) != 0 {
+        let volume = scalar(cell(PLAYER),"setVolume:",mac_single(cell(VOLUME),100));
+        if cell(TESTING) == 0 && !yes(cell(PLAYER),"isPlaying") { tell(cell(PLAYER),"play") }
+    };
+    let name = prepend("Ambient sound · ",ns(sound_title(cell(AMBIENCE))));
+    give(view(12),"setToolTip:",name);
+    give(pop_field(12),"setToolTip:",name)
+}
+
+fn completion_chime() -> unit needs { native } {
+    if cell(TESTING) == 0 && cell(CHIME) == 1 {
+        let sound = one(mac_class("NSSound"),"soundNamed:",ns("Glass"));
+        tell(sound,"play")
+    }
+}

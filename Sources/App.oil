@@ -1,0 +1,7 @@
+fn main() -> unit needs { native } {
+    let pool = make("NSAutoreleasePool");
+    begin_app(false);
+    raise_main();
+    tell(cell(APP),"run");
+    tell(pool,"drain")
+}

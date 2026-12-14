@@ -1,0 +1,102 @@
+// Native controls use system appearance, text editing, focus and VoiceOver.
+// The numeric fields and steppers address the same Crude ranges.
+const STEPPERS: u64 = 550;
+
+fn pane(w: u64, h: u64) -> u64 needs { native } {
+    later(rect(alloc("PomodoraPane"),"initWithFrame:",0,0,w,h))
+}
+fn present_window(win: u64) -> unit needs { native } {
+    close_popup();
+    give(cell(APP),"activateIgnoringOtherApps:",1);
+    if yes(win,"isMiniaturized") { give(win,"deminiaturize:",0) };
+    give(win,"makeKeyAndOrderFront:",0)
+}
+
+fn native_label(root: u64, title: u64, x: u64, y: u64, w: u64, h: u64, size: u64, weight: u64, secondary: bool) -> u64 needs { native } {
+    let label = one(mac_class("NSTextField"),"labelWithString:",title);
+    give(label,"setFont:",font(size,weight));
+    give(label,"setLineBreakMode:",4);
+    if secondary { give(label,"setTextColor:",shared("NSColor","secondaryLabelColor")) };
+    add_view(root,label,x,y,w,h);
+    label
+}
+fn caption(root: u64, title: bytes, x: u64, y: u64, w: u64) -> unit needs { native } {
+    let label = native_label(root,ns(title),x,y,w,18,12,0,true);
+}
+fn hairline(root: u64, x: u64, y: u64, w: u64) -> unit needs { native } {
+    let line = later(make("NSBox"));
+    give(line,"setBoxType:",2);
+    add_view(root,line,x,y,w,1)
+}
+fn stepper(id: u64) -> u64 needs { native } { cell(plus(STEPPERS,id)) }
+fn field_limit(id: u64) -> u64 {
+    if id == LENGTH { 120 } else { if id == CYCLE { 8 } else { 60 } }
+}
+
+private fn numeric_setting(root: u64, id: u64, name: u64, y: u64) -> unit needs { native } {
+    let step = later(make("NSStepper"));
+    let min = scalar(step,"setMinValue:",fp(if id == CYCLE { 2 } else { 1 }));
+    let max = scalar(step,"setMaxValue:",fp(field_limit(id)));
+    give(step,"setValueWraps:",0);
+    app_action(step,id);
+    give(step,"setAccessibilityLabel:",name);
+    add_view(root,step,350,y,20,27);
+    set_cell(plus(STEPPERS,id),step);
+    let field = one(mac_class("NSTextField"),"textFieldWithString:",ns(""));
+    give(field,"setAlignment:",1);
+    give(field,"setTag:",id);
+    give(field,"setDelegate:",cell(DELEGATE));
+    give(field,"setAccessibilityLabel:",name);
+    give(field,"setBezeled:",1);
+    give(field,"setBezelStyle:",1);
+    add_view(root,field,288,plus(y,1),57,25);
+    set_cell(plus(CONTROL,id),field);
+    let unit_name = if id == CYCLE { "sessions" } else { "min" };
+    let units = native_label(root,ns(unit_name),206,plus(y,5),75,18,12,0,true);
+    give(units,"setAlignment:",2)
+}
+
+fn build_settings() -> unit needs { native } {
+    let win = create_window("NSWindow","Settings",396,474,3);
+    set_cell(SETTINGS_WINDOW,win);
+    let root = pane(396,474);
+    give(win,"setContentView:",root);
+    let title = native_label(root,ns("Timer"),24,18,300,22,16,35,false);
+    for i in range(9) {
+        let id = plus(LENGTH,i);
+        let y = plus(48,plus(times(i,35),if i < 4 { 0 } else { if i < 8 { 45 } else { 70 } }));
+        let name = if id == AUTO_UPDATE { ns("Automatically install updates") } else { control_name(id) };
+        let label = native_label(root,name,24,plus(y,5),if i < 4 { 179 } else { 289 },20,13,10,false);
+        if i < 4 { numeric_setting(root,id,name,y) } else {
+            let toggle = later(make("NSSwitch"));
+            app_action(toggle,id);
+            give(toggle,"setAccessibilityLabel:",name);
+            add_view(root,toggle,331,plus(y,1),41,25);
+            set_cell(plus(CONTROL,id),toggle)
+        }
+    };
+    caption(root,"Changes apply on reset or at the next interval.",24,193,355);
+    hairline(root,24,220,348);
+    hairline(root,24,379,348);
+    caption(root,"Checks GitHub for signed Pomodora releases.",24,434,355)
+}
+
+fn refresh_settings() -> unit needs { native } {
+    if cell(SETTINGS_WINDOW) != 0 {
+        for i in range(4) {
+            let id = plus(LENGTH,i);
+            let n = semantics_value(UI,id);
+            if get(setting(id),"currentEditor") == 0 { give(setting(id),"setIntegerValue:",n) };
+            give(stepper(id),"setIntegerValue:",n);
+            let toggle_id = plus(SWITCH,i);
+            give(setting(toggle_id),"setState:",semantics_value(UI,toggle_id))
+        };
+        give(setting(AUTO_UPDATE),"setState:",flag(automatic_updates()))
+    }
+}
+
+fn show_settings() -> unit needs { native } {
+    if cell(SETTINGS_WINDOW) == 0 { build_settings() };
+    refresh_settings();
+    present_window(cell(SETTINGS_WINDOW))
+}

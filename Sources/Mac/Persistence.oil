@@ -1,0 +1,110 @@
+// A single defaults value commits the clock and its completion log together.
+// An expired deadline cannot be counted twice on the next launch.
+fn is_type(o: u64, name: bytes) -> bool needs { native } {
+    o != 0 && (one(o,"isKindOfClass:",mac_class(name)) & 255) != 0
+}
+
+fn saved_number(o: u64, fallback: u64) -> u64 needs { native } {
+    if is_type(o,"NSNumber") { get(o,"unsignedLongLongValue") } else { fallback }
+}
+
+fn saved_string(o: u64) -> u64 needs { native } {
+    if is_type(o,"NSString") { o } else { ns("") }
+}
+
+fn set_task(s: u64) -> unit needs { native } {
+    let previous = cell(TASK);
+    set_cell(TASK,keep(s));
+    release(previous)
+}
+
+fn restore_state(saved: u64) -> unit needs { native } {
+    defaults();
+    let state = lookup(saved,"timer");
+    if is_type(state,"NSArray") && get(state,"count") == WORDS {
+        for i in range(WORDS) { set_cell(plus(BASE,i),saved_number(at(state,i),0)) };
+        if !valid_timer() { defaults() }
+    };
+    set_task(saved_string(lookup(saved,"task")));
+    set_cell(AMBIENCE,minimum(saved_number(lookup(saved,"ambient"),0),3));
+    set_cell(VOLUME,minimum(saved_number(lookup(saved,"volume"),35),100));
+    set_cell(SCENE_SETTING,minimum(saved_number(lookup(saved,"scene"),0),SHUFFLE));
+    let chosen = saved_number(lookup(saved,"shuffled"),1);
+    set_cell(SHUFFLED,if chosen == 0 || chosen > SCENES { 1 } else { chosen });
+    set_cell(REMAINING_SCENES,saved_number(lookup(saved,"bag"),0) & 262143);
+    let entries = lookup(saved,"sessions");
+    let log = keep(array());
+    if is_type(entries,"NSArray") {
+        for i in range(get(entries,"count")) {
+            let entry = at(entries,i);
+            if is_type(entry,"NSDictionary") {
+                let when = saved_number(lookup(entry,"ended"),0);
+                let minutes = saved_number(lookup(entry,"minutes"),0);
+                if when > 0 && when < 1000000000000000 && minutes >= 1 && minutes <= 120 {
+                    give(log,"addObject:",entry)
+                }
+            }
+        }
+    };
+    release(cell(SESSIONS));
+    set_cell(SESSIONS,log)
+}
+
+fn load_state() -> unit needs { native } {
+    if cell(TESTING) == 0 {
+        set_cell(DEFAULTS,shared("NSUserDefaults","standardUserDefaults"));
+        restore_state(one(cell(DEFAULTS),"dictionaryForKey:",ns("workspace.v1")))
+    } else { restore_state(0) }
+}
+
+fn workspace_state() -> u64 needs { native } {
+    let doc = dictionary();
+    let state = array();
+    for i in range(WORDS) { give(state,"addObject:",integer(cell(plus(BASE,i)))) };
+    insert(doc,"timer",state);
+    insert(doc,"task",cell(TASK));
+    insert(doc,"scene",integer(cell(SCENE_SETTING)));
+    insert(doc,"shuffled",integer(cell(SHUFFLED)));
+    insert(doc,"bag",integer(cell(REMAINING_SCENES)));
+    insert(doc,"ambient",integer(cell(AMBIENCE)));
+    insert(doc,"volume",integer(cell(VOLUME)));
+    insert(doc,"sessions",one(mac_class("NSArray"),"arrayWithArray:",cell(SESSIONS)));
+    doc
+}
+
+fn save_state() -> unit needs { native } {
+    if cell(TESTING) == 0 { insert(cell(DEFAULTS),"workspace.v1",workspace_state()) }
+}
+
+fn record_completion() -> unit needs { native } {
+    if cell(FINISHED) == FOCUS {
+        let entry = dictionary();
+        insert(entry,"ended",integer(cell(FINISHED_AT)));
+        insert(entry,"minutes",integer(cell(FINISHED_MS) / 60000));
+        insert(entry,"task",cell(TASK));
+        give2(cell(SESSIONS),"insertObject:atIndex:",entry,0)
+    }
+}
+
+fn task_action() -> unit needs { native } {
+    let alert = later(make("NSAlert"));
+    give(alert,"setMessageText:",ns("What are you focusing on?"));
+    give(alert,"setInformativeText:",ns("This name appears in your focus history."));
+    let field = one(mac_class("NSTextField"),"textFieldWithString:",cell(TASK));
+    frame(field,0,0,315,26);
+    give(field,"setPlaceholderString:",ns("Focus task"));
+    give(field,"setAccessibilityLabel:",ns("Focus task"));
+    give(alert,"setAccessoryView:",field);
+    give(alert,"addButtonWithTitle:",ns("Save"));
+    give(alert,"addButtonWithTitle:",ns("Cancel"));
+    if get(cell(TASK),"length") > 0 { give(alert,"addButtonWithTitle:",ns("Clear Task")) };
+    give(get(alert,"window"),"setInitialFirstResponder:",field);
+    let response = get(alert,"runModal");
+    if response == 1000 || response == 1002 {
+        let raw = get(field,"stringValue");
+        let clean = one(raw,"stringByTrimmingCharactersInSet:",shared("NSCharacterSet","whitespaceAndNewlineCharacterSet"));
+        set_task(if response == 1002 { ns("") } else { clean });
+        save_state();
+        invalidate(view(11))
+    }
+}
