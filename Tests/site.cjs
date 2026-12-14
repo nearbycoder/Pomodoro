@@ -36,6 +36,7 @@ assert.equal(scenes.length, 18);
     }
     await page.setViewportSize({width: 1280, height: 960});
     assert.deepEqual(await page.locator(".download").evaluateAll(a => a.map(el => el.href)), [download,download]);
+    assert.equal(await page.locator(".verify").getAttribute("href"), "https://github.com/nearbycoder/Pomodoro/blob/main/Docs/Verify.md");
     assert.equal(await page.locator("a[href='" + oil + "'] img").count(), 2);
     assert.equal(await page.locator("a[href='https://nearbycoder.github.io/crude/']").count(), 1);
     await page.locator("[data-step='-1']").click();

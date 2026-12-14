@@ -1,6 +1,5 @@
 #!/bin/bash
-# Publish exactly the static Site tree. No dependency cache or build output.
+# Redeploy the static Site tree from the published main branch on demand.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-branch=$(git subtree split --prefix=Site main)
-git push origin "$branch:refs/heads/gh-pages"
+gh workflow run pages.yml --ref main --repo nearbycoder/Pomodoro

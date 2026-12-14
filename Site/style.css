@@ -104,6 +104,8 @@ h2{font-size:clamp(54px,5.35vw,80px)}
 .links a:hover{color:#ffd088}
 .install{justify-content:space-between;gap:36px;padding-block:100px}
 .install h2{font-size:clamp(48px,4.65vw,68px);margin-bottom:23px}
+.install .verify{display:inline-block;margin-top:12px;font-size:15px;font-weight:600;color:var(--ink);text-decoration:underline;text-decoration-color:var(--hairline);text-underline-offset:4px}
+.install .verify:hover{color:var(--red);text-decoration-color:currentColor}
 footer{border-top:1px solid var(--hairline);gap:32px;padding-block:30px;font-size:14px;font-weight:550;letter-spacing:-.02em;color:var(--muted)}
 footer .brand{font-size:19px;letter-spacing:-.8px;color:var(--ink);margin-right:auto}
 @media(min-width:931px){.landscape{transform:scaleX(-1)}}
